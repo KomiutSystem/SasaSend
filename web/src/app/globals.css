@@ -1,0 +1,202 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Brand palette */
+  --color-ink: var(--ink);
+  --color-cream: var(--cream);
+  --color-amber: var(--amber);
+  --color-amber-2: var(--amber-2);
+  --color-leaf: var(--leaf);
+  --color-sand: var(--sand);
+
+  --font-sans: var(--font-body);
+  --font-display: var(--font-display);
+  --font-mono: var(--font-mono-code);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.5);
+  --radius-2xl: calc(var(--radius) * 2.2);
+}
+
+:root {
+  --cream: #faf6ef;
+  --ink: #181410;
+  --amber: #ef5a1e;
+  --amber-2: #ff8a3d;
+  --leaf: #2fa84f;
+  --sand: #f1e9da;
+
+  --background: #ffffff;
+  --foreground: #204945;
+  --card: #ffffff;
+  --card-foreground: #204945;
+  --popover: #ffffff;
+  --popover-foreground: #204945;
+  --primary: #6FCF97;
+  --primary-foreground: #ffffff;
+  --secondary: #E8F7EF;
+  --secondary-foreground: #204945;
+  --muted: #F3F8F5;
+  --muted-foreground: #6b7770;
+  --accent: #E8F7EF;
+  --accent-foreground: #204945;
+  --destructive: oklch(0.58 0.22 27);
+  --border: #E6EFE9;
+  --input: #E6EFE9;
+  --ring: #6FCF97;
+  --radius: 0.7rem;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "ss01", "cv01";
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection {
+    background: var(--amber);
+    color: #fff;
+  }
+  ::-webkit-scrollbar {
+    width: 11px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--cream);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #d8cdb8;
+    border-radius: 99px;
+    border: 3px solid var(--cream);
+  }
+}
+
+/* ---------- Utilities ---------- */
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+.glow-amber {
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.6) inset,
+    0 24px 60px -28px rgba(239, 90, 30, 0.45);
+}
+
+/* Atmospheric radial mesh for section backgrounds (warm, light) */
+.bg-mesh {
+  background:
+    radial-gradient(60% 50% at 12% 6%, rgba(239, 90, 30, 0.1), transparent 70%),
+    radial-gradient(45% 45% at 92% 14%, rgba(47, 168, 79, 0.09), transparent 70%),
+    radial-gradient(55% 60% at 80% 98%, rgba(239, 90, 30, 0.08), transparent 70%);
+}
+
+/* Hairline grid overlay (dark lines on light) */
+.bg-grid {
+  background-image:
+    linear-gradient(to right, rgba(24, 20, 16, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(24, 20, 16, 0.05) 1px, transparent 1px);
+  background-size: 56px 56px;
+}
+
+/* Film grain overlay (fixed, ultra-subtle) */
+.grain-overlay {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  opacity: 0.025;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* City marquee */
+@keyframes marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+.animate-marquee {
+  animation: marquee 34s linear infinite;
+}
+.marquee-mask {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+}
+
+/* Animated route line */
+@keyframes dashmove {
+  to {
+    stroke-dashoffset: -1000;
+  }
+}
+.route-dash {
+  stroke-dasharray: 9 11;
+  animation: dashmove 20s linear infinite;
+}
+
+/* Live pulse ring */
+@keyframes pulsering {
+  0% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(2.8);
+    opacity: 0;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.pulse-ring {
+  animation: pulsering 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes floaty {
+  50% {
+    transform: translateY(-9px);
+  }
+}
+.animate-floaty {
+  animation: floaty 6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee,
+  .route-dash,
+  .pulse-ring,
+  .animate-floaty {
+    animation: none;
+  }
+}

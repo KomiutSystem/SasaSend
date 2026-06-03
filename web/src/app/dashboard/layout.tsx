@@ -1,0 +1,175 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  Bike,
+  LayoutDashboard,
+  LogOut,
+  Package,
+  Plus,
+  Receipt,
+  Store,
+} from "lucide-react";
+import { clearAuth, getToken, getUser, logout, type User } from "@/lib/api";
+import { cn } from "@/lib/utils";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+
+const NAV = [
+  { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
+  { label: "Parcels", href: "/dashboard/parcels", icon: Package },
+  { label: "Riders", href: "/dashboard/riders", icon: Bike },
+  { label: "Pickup points", href: "/dashboard/pickup-points", icon: Store },
+  { label: "Billing", href: "/dashboard/billing", icon: Receipt },
+];
+
+export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [ready, setReady] = useState(false);
+  const [user, setUserState] = useState<User | null>(null);
+
+  useEffect(() => {
+    if (!getToken()) {
+      router.replace("/login");
+      return;
+    }
+    setUserState(getUser());
+    setReady(true);
+  }, [router]);
+
+  async function onLogout() {
+    await logout();
+    clearAuth();
+    router.replace("/login");
+  }
+
+  if (!ready) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-[#F6FBF8] text-sm text-[#777E90]">
+        Loading…
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F6FBF8]">
+      {/* Sidebar (desktop) */}
+      <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col border-r border-[#E6EFE9] bg-white lg:flex">
+        <div className="flex h-20 items-center gap-2.5 px-6">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/figma/logo.svg" alt="SasaSend" className="h-8 w-auto" />
+          <span className="font-display text-lg font-extrabold tracking-tight text-[#204945]">
+            Sasa<span className="text-[#3CBD96]">Send</span>
+          </span>
+        </div>
+        <nav className="flex-1 space-y-1 px-3 py-2">
+          {NAV.map((n) => {
+            const active = pathname === n.href;
+            return (
+              <Link
+                key={n.href}
+                href={n.href}
+                className={cn(
+                  "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors",
+                  active
+                    ? "bg-[#E8F7EF] text-[#204945]"
+                    : "text-[#6b7770] hover:bg-[#F3F8F5] hover:text-[#204945]"
+                )}
+              >
+                <n.icon className={cn("size-[18px]", active ? "text-[#3CBD96]" : "text-[#9aa7a0]")} />
+                {n.label}
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="border-t border-[#E6EFE9] p-3">
+          <button
+            onClick={onLogout}
+            className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-[#6b7770] transition-colors hover:bg-[#F3F8F5] hover:text-[#204945]"
+          >
+            <LogOut className="size-[18px] text-[#9aa7a0]" />
+            Sign out
+          </button>
+        </div>
+      </aside>
+
+      {/* Main */}
+      <div className="lg:pl-64">
+        {/* Topbar */}
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-[#E6EFE9] bg-white/90 px-4 backdrop-blur sm:px-6 lg:px-8">
+          <div className="flex items-center gap-2.5 lg:hidden">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/figma/logo.svg" alt="SasaSend" className="h-7 w-auto" />
+            <span className="font-display text-base font-extrabold text-[#204945]">
+              Sasa<span className="text-[#3CBD96]">Send</span>
+            </span>
+          </div>
+          <div className="ml-auto flex items-center gap-3">
+            <Link
+              href="/dashboard/parcels/new"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#6FCF97] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#5bbf86]"
+            >
+              <Plus className="size-4" />
+              <span className="hidden sm:inline">Book a delivery</span>
+            </Link>
+            <div className="hidden text-right sm:block">
+              <p className="text-sm font-semibold text-foreground">{user?.name || "Operator"}</p>
+              <p className="text-xs text-muted-foreground">{user?.email}</p>
+            </div>
+            <DropdownMenu>
+              <DropdownMenuTrigger className="grid size-9 place-items-center rounded-full bg-[#E8F7EF] text-sm font-bold text-[#3CBD96] outline-none focus-visible:ring-2 focus-visible:ring-[#6FCF97] focus-visible:ring-offset-2">
+                {(user?.name || user?.email || "O").charAt(0).toUpperCase()}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel className="font-normal">
+                    <div className="text-sm font-semibold text-foreground">{user?.name || "Operator"}</div>
+                    <div className="truncate text-xs text-muted-foreground">{user?.email}</div>
+                  </DropdownMenuLabel>
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuGroup>
+                  <DropdownMenuItem onClick={onLogout} className="text-red-600 focus:text-red-600">
+                    <LogOut className="size-4" />
+                    Sign out
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </header>
+
+        {/* Mobile nav */}
+        <nav className="flex gap-2 overflow-x-auto border-b border-[#E6EFE9] bg-white px-4 py-2 lg:hidden">
+          {NAV.map((n) => {
+            const active = pathname === n.href;
+            return (
+              <Link
+                key={n.href}
+                href={n.href}
+                className={cn(
+                  "whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-medium",
+                  active ? "bg-[#E8F7EF] text-[#204945]" : "text-[#6b7770]"
+                )}
+              >
+                {n.label}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <main className="px-4 py-6 sm:px-6 lg:px-8">{children}</main>
+      </div>
+    </div>
+  );
+}
