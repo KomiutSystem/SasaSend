@@ -10,7 +10,7 @@ class UpdateParcelRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->hasAnyRole(['provider-admin', 'agent']) ?? false;
+        return $this->user()?->hasAnyRole(['provider-admin', 'manager', 'agent']) ?? false;
     }
 
     public function rules(): array
@@ -25,6 +25,8 @@ class UpdateParcelRequest extends FormRequest
             'destination_pickup_point_id' => ['sometimes', 'nullable', 'integer'],
             'destination_address'         => ['sometimes', 'nullable', 'string', 'max:500'],
             'declared_value'              => ['sometimes', 'integer', 'min:0'],
+            // Delivery fee in MINOR UNITS (KES ×100), like declared_value.
+            'delivery_fee'                => ['sometimes', 'integer', 'min:0'],
         ];
     }
 

@@ -32,18 +32,33 @@ class Parcel extends Model
         'destination_pickup_point_id',
         'destination_address',
         'declared_value',
+        'delivery_fee',
+        'payment_status',
+        'payment_method',
+        'payment_ref',
+        'paid_at',
         'state',
         'current_holder_type',
         'current_holder_id',
         'assigned_rider_id',
-        'delivery_token',
+        'delivery_token_hash',
     ];
+
+    // Delivery-fee payment lifecycle.
+    public const PAYMENT_UNPAID  = 'unpaid';
+    public const PAYMENT_PENDING = 'pending'; // STK prompt sent, awaiting callback
+    public const PAYMENT_PAID    = 'paid';
+
+    /** How a delivery fee may be settled. */
+    public const PAYMENT_METHODS = ['stk', 'till', 'cash'];
 
     protected function casts(): array
     {
         return [
             'state'          => ParcelState::class,
             'declared_value' => 'integer',
+            'delivery_fee'   => 'integer',
+            'paid_at'        => 'datetime',
         ];
     }
 
@@ -119,26 +134,37 @@ class Parcel extends Model
 
     /**
      * Assign a rider for door delivery and issue a one-off capability token the
-     * rider's PWA uses to post GPS pings (no login required). Returns the token.
+     * rider's PWA uses to post GPS pings (no login required).
+     *
+     * A FRESH token is always minted (rotating any previous one, e.g. on
+     * reassignment). Only its sha256 hash is persisted; the plaintext is
+     * returned here — this is the ONLY time it exists in cleartext.
      */
     public function assignRider(Rider $rider): string
     {
         $this->assigned_rider_id = $rider->id;
 
-        if (empty($this->delivery_token)) {
-            $this->delivery_token = static::generateDeliveryToken();
-        }
+        $token = static::generateDeliveryToken();
+        $this->delivery_token_hash = hash('sha256', $token);
 
         $this->save();
 
-        return $this->delivery_token;
+        return $token;
     }
 
+    /**
+     * Generate a fresh plaintext delivery token, looping until its hash is
+     * unique. Returns the PLAINTEXT; callers store only its sha256 hash.
+     */
     public static function generateDeliveryToken(): string
     {
         do {
             $token = Str::random(48);
-        } while (static::withoutGlobalScopes()->where('delivery_token', $token)->exists());
+        } while (
+            static::withoutGlobalScopes()
+                ->where('delivery_token_hash', hash('sha256', $token))
+                ->exists()
+        );
 
         return $token;
     }
@@ -231,12 +257,53 @@ class Parcel extends Model
         }
 
         $this->state = ParcelState::Delivered;
+        // Revoke the rider capability token: once delivered the rider link must
+        // die (the hash no longer resolves, so token lookups 404).
+        $this->delivery_token_hash = null;
         $this->save();
 
         $this->appendTrackingEvent('state_changed', array_merge([
             'from'  => $current->value,
             'to'    => ParcelState::Delivered->value,
         ], $context));
+
+        return true;
+    }
+
+    // -------------------------------------------------------------------------
+    // Delivery-fee payment
+    // -------------------------------------------------------------------------
+
+    public function isPaid(): bool
+    {
+        return $this->payment_status === self::PAYMENT_PAID;
+    }
+
+    /**
+     * Settle the delivery fee. Idempotent — a second settlement (e.g. a
+     * duplicate Daraja callback) is a no-op. Also drops a 'payment' event on
+     * the tracking timeline so both parties can see it.
+     *
+     * @param  string  $method  One of PAYMENT_METHODS (stk | till | cash).
+     * @param  string|null  $ref  M-Pesa receipt / staff-entered transaction code.
+     * @param  array<string,mixed>  $context  Extra tracking-event fields (actor_type, actor_id, note).
+     */
+    public function markFeePaid(string $method, ?string $ref = null, array $context = []): bool
+    {
+        if ($this->isPaid()) {
+            return false;
+        }
+
+        $this->forceFill([
+            'payment_status' => self::PAYMENT_PAID,
+            'payment_method' => $method,
+            'payment_ref'    => $ref,
+            'paid_at'        => now(),
+        ])->save();
+
+        $this->appendTrackingEvent('payment', $context + [
+            'note' => trim('Delivery fee paid via '.$method.($ref ? " ({$ref})" : '')),
+        ]);
 
         return true;
     }
@@ -262,6 +329,26 @@ class Parcel extends Model
             'note'         => $context['note'] ?? null,
             'occurred_at'  => $context['occurred_at'] ?? now(),
         ]);
+    }
+
+    // -------------------------------------------------------------------------
+    // Names (for friendlier, personalised SMS — "Hi John, ...")
+    // -------------------------------------------------------------------------
+
+    /** The sender's first name, falling back to the full name. */
+    public function senderFirstName(): string
+    {
+        $name = trim((string) $this->sender_name);
+
+        return $name === '' ? '' : explode(' ', $name)[0];
+    }
+
+    /** The recipient's first name, falling back to the full name. */
+    public function recipientFirstName(): string
+    {
+        $name = trim((string) $this->recipient_name);
+
+        return $name === '' ? '' : explode(' ', $name)[0];
     }
 
     // -------------------------------------------------------------------------

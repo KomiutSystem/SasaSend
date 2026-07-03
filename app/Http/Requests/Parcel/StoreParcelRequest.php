@@ -10,7 +10,7 @@ class StoreParcelRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->hasAnyRole(['provider-admin', 'agent']) ?? false;
+        return $this->user()?->hasAnyRole(['provider-admin', 'manager', 'agent']) ?? false;
     }
 
     public function rules(): array
@@ -25,6 +25,8 @@ class StoreParcelRequest extends FormRequest
             'destination_pickup_point_id' => ['nullable', 'integer'],
             'destination_address'         => ['nullable', 'string', 'max:500'],
             'declared_value'              => ['nullable', 'integer', 'min:0'],
+            // Delivery fee in MINOR UNITS (KES ×100), like declared_value.
+            'delivery_fee'                => ['nullable', 'integer', 'min:0'],
         ];
     }
 

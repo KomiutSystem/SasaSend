@@ -32,4 +32,8 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function () {
 
     // Tracking event timeline.
     Route::get('parcels/{code}/events', [ParcelController::class, 'events']);
+
+    // Delivery-fee payment: STK push, or staff recording a till/cash payment.
+    Route::post('parcels/{code}/pay/stk', [\App\Http\Controllers\ParcelPaymentController::class, 'stk']);
+    Route::post('parcels/{code}/pay/record', [\App\Http\Controllers\ParcelPaymentController::class, 'record']);
 });

@@ -153,8 +153,7 @@ class ParcelController extends Controller
             $this->buildContext($request)
         );
 
-        $this->notifyMilestone($parcel, ParcelState::ReadyForPickup, $transitioned);
-
+        // No SMS for in-between milestones — customers track with the code instead.
         return $this->transitionResponse($parcel, $transitioned);
     }
 
@@ -172,8 +171,7 @@ class ParcelController extends Controller
             $this->buildContext($request)
         );
 
-        $this->notifyMilestone($parcel, ParcelState::OutForDelivery, $transitioned);
-
+        // No SMS for in-between milestones — customers track with the code instead.
         return $this->transitionResponse($parcel, $transitioned);
     }
 
@@ -209,46 +207,21 @@ class ParcelController extends Controller
      */
     private function sendCreationNotifications(Parcel $parcel): void
     {
-        $code = $parcel->tracking_code;
+        $code      = $parcel->tracking_code;
+        // White-label: SMS to the courier's customers carries the courier's brand.
+        $brand     = $parcel->provider->brandName();
+        $sender    = $parcel->senderFirstName();
+        $recipient = $parcel->recipientFirstName();
 
         $this->notifyBoth(
             $parcel,
-            "SasaSend: Parcel created. Tracking code {$code}. "
-            ."The recipient has been notified and can track delivery with this code.",
-            "SasaSend: A parcel is on its way to you. Tracking code {$code}. "
-            ."Track delivery anytime using this code."
+            // To the sender (the person who booked the parcel).
+            "Hi {$sender}, your parcel to {$parcel->recipient_name} has been booked with {$brand}. "
+            ."Tracking code: {$code}. Track it anytime; we'll confirm once it's delivered.",
+            // To the recipient (the person it's coming to).
+            "Hi {$recipient}, {$parcel->sender_name} has sent you a parcel via {$brand}. "
+            ."Track it anytime with code {$code}. We'll let you know once it's delivered."
         );
-    }
-
-    /**
-     * Notify both parties about a parcel milestone, but only when the parcel
-     * actually transitioned (idempotent re-calls send nothing).
-     */
-    private function notifyMilestone(Parcel $parcel, ParcelState $state, bool $transitioned): void
-    {
-        if (! $transitioned) {
-            return;
-        }
-
-        $code = $parcel->tracking_code;
-
-        [$senderMessage, $recipientMessage] = match ($state) {
-            ParcelState::ReadyForPickup => [
-                "SasaSend: Parcel {$code} has arrived and is ready for the recipient to pick up.",
-                "SasaSend: Your parcel {$code} is ready for pickup. Collect it using this tracking code.",
-            ],
-            ParcelState::OutForDelivery => [
-                "SasaSend: Parcel {$code} is out for delivery to the recipient.",
-                "SasaSend: Your parcel {$code} is out for delivery and on its way to you. Track with this code.",
-            ],
-            default => [null, null],
-        };
-
-        if ($senderMessage === null) {
-            return;
-        }
-
-        $this->notifyBoth($parcel, $senderMessage, $recipientMessage);
     }
 
     /**

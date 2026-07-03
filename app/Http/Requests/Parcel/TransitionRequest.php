@@ -12,7 +12,7 @@ class TransitionRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->hasAnyRole(['provider-admin', 'agent', 'rider']) ?? false;
+        return $this->user()?->hasAnyRole(['provider-admin', 'manager', 'agent', 'rider']) ?? false;
     }
 
     public function rules(): array
