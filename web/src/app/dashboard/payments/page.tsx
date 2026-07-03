@@ -117,7 +117,17 @@ export default function PaymentsPage() {
               <TableBody>
                 {payments.map((p) => (
                   <TableRow key={p.id}>
-                    <TableCell className="pl-6 font-mono text-[13px]">{p.trans_id}</TableCell>
+                    <TableCell className="pl-6 font-mono text-[13px]">
+                      <div>{p.trans_id}</div>
+                      {p.bill_ref && (
+                        <a
+                          href={`/dashboard/parcels/${p.bill_ref}`}
+                          className="text-xs font-medium text-[#3CBD96] hover:underline"
+                        >
+                          {p.bill_ref}
+                        </a>
+                      )}
+                    </TableCell>
                     <TableCell>
                       <div className="font-medium text-foreground">{p.payer_name || "—"}</div>
                       {p.msisdn && <div className="text-xs text-muted-foreground">{p.msisdn}</div>}
