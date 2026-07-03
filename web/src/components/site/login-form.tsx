@@ -3,10 +3,18 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Loader2 } from "lucide-react";
+import { Loader2, ShieldCheck } from "lucide-react";
 import { Field, buttonClass, inputClass } from "./auth-shell";
-import { login } from "@/lib/api";
+import { clearAuth, login } from "@/lib/api";
 
+/**
+ * PLATFORM console sign-in — SasaSend staff only.
+ *
+ * Courier staff (tenant admins, branch managers, agents) sign in on their
+ * company's own branded page (/<tenant>/login — e.g. /nicco/login), never
+ * here. A tenant account that authenticates successfully is signed straight
+ * back out and pointed to its own door.
+ */
 export function LoginForm() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
@@ -19,8 +27,19 @@ export function LoginForm() {
     setLoading(true);
     setError(null);
     try {
-      await login(email, password);
-      router.push("/dashboard");
+      const data = await login(email, password);
+
+      // Tenant accounts don't belong on the platform console.
+      if (data.user.provider_id !== null) {
+        clearAuth();
+        setError(
+          "This console is for SasaSend platform staff. Please sign in on your company's own login page.",
+        );
+        setLoading(false);
+        return;
+      }
+
+      router.push("/console");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sign in failed");
       setLoading(false);
@@ -29,11 +48,16 @@ export function LoginForm() {
 
   return (
     <div>
-      <h1 className="font-display text-3xl font-extrabold tracking-tight text-[#204945] sm:text-[2.25rem]">
-        Welcome back
+      <span className="inline-flex items-center gap-2 rounded-full bg-[#E8F7EF] px-3 py-1 text-xs font-semibold text-[#204945]">
+        <ShieldCheck className="size-3.5 text-[#3CBD96]" />
+        Platform console
+      </span>
+      <h1 className="font-display mt-4 text-3xl font-extrabold tracking-tight text-[#204945] sm:text-[2.25rem]">
+        Staff sign in
       </h1>
       <p className="mt-2 text-[15px] text-[#777E90]">
-        Sign in to manage your shipments and track deliveries.
+        For SasaSend platform staff only. Courier teams sign in on their own
+        company page.
       </p>
 
       {error && (
@@ -49,7 +73,7 @@ export function LoginForm() {
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@company.co.ke"
+            placeholder="you@sasasend.app"
             autoComplete="email"
             className={inputClass}
           />
@@ -78,13 +102,6 @@ export function LoginForm() {
           {loading ? "Signing in…" : "Sign in"}
         </button>
       </form>
-
-      <p className="mt-8 text-center text-sm text-[#777E90]">
-        New to SasaSend?{" "}
-        <Link href="/register" className="font-semibold text-[#3CBD96] hover:underline">
-          Create an account
-        </Link>
-      </p>
     </div>
   );
 }

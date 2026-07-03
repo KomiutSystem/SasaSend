@@ -3,8 +3,8 @@ import { AuthShell } from "@/components/site/auth-shell";
 import { LoginForm } from "@/components/site/login-form";
 
 export const metadata: Metadata = {
-  title: "Sign in — SasaSend",
-  description: "Sign in to your SasaSend account.",
+  title: "Platform console — SasaSend",
+  description: "Sign in for SasaSend platform staff.",
 };
 
 export default function LoginPage() {
