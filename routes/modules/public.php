@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\PublicPlanController;
 use App\Http\Controllers\PublicTrackingController;
 use Illuminate\Support\Facades\Route;
 
@@ -14,4 +15,10 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
-Route::get('track/{code}', [PublicTrackingController::class, 'show']);
+Route::get('track/{code}', [PublicTrackingController::class, 'show'])
+    ->middleware('throttle:public-tracking');
+
+// Public subscription-plan listing (read-only). Consumed by the platform
+// console's customer-onboarding form; IP-throttled to guard against scraping.
+Route::get('plans', [PublicPlanController::class, 'index'])
+    ->middleware('throttle:public-tracking');
