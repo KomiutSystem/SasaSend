@@ -41,4 +41,29 @@ return [
         'base_url' => env('ADVANTA_SMS_BASE_URL', 'https://quicksms.advantasms.com'),
     ],
 
+    // Safaricom Daraja (M-Pesa) STK Push. Platform-level credentials: tenants
+    // pay invoices into the platform's till. Safe defaults keep tests running
+    // without real credentials (Http is faked in tests).
+    'mpesa' => [
+        'env'             => env('MPESA_ENV', 'sandbox'), // sandbox | production
+        'consumer_key'    => env('MPESA_CONSUMER_KEY'),
+        'consumer_secret' => env('MPESA_CONSUMER_SECRET'),
+        'shortcode'       => env('MPESA_SHORTCODE'),
+        'passkey'         => env('MPESA_PASSKEY'),
+        'callback_url'    => env('MPESA_CALLBACK_URL'),
+
+        // CustomerPayBillOnline (paybill) | CustomerBuyGoodsOnline (till
+        // under a store/HO shortcode — PartyB is then the receiving till).
+        'transaction_type' => env('MPESA_TRANSACTION_TYPE', 'CustomerPayBillOnline'),
+
+        // C2B (customers paying branch tills). All tills sit under one store
+        // shortcode; defaults to the STK shortcode when unset.
+        'c2b_shortcode'        => env('MPESA_C2B_SHORTCODE', env('MPESA_SHORTCODE')),
+        'c2b_confirmation_url' => env('MPESA_C2B_CONFIRMATION_URL'),
+        'c2b_validation_url'   => env('MPESA_C2B_VALIDATION_URL'),
+
+        'sandbox_url'     => 'https://sandbox.safaricom.co.ke',
+        'production_url'  => 'https://api.safaricom.co.ke',
+    ],
+
 ];

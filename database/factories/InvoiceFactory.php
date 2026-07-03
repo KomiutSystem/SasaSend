@@ -31,6 +31,7 @@ class InvoiceFactory extends Factory
             'total'               => $subscriptionAmount + $overageAmount,
             'currency'            => 'KES',
             'status'              => 'draft',
+            'paid_at'             => null,
         ];
     }
 
@@ -47,6 +48,6 @@ class InvoiceFactory extends Factory
      */
     public function paid(): static
     {
-        return $this->state(['status' => 'paid']);
+        return $this->state(['status' => 'paid', 'paid_at' => now()]);
     }
 }
