@@ -69,6 +69,8 @@ const TONES: Record<string, string> = {
   created: "bg-slate-100 text-slate-600",
   active: "bg-[#E8F7EF] text-[#1f9d5b]",
   inactive: "bg-slate-100 text-slate-500",
+  past_due: "bg-orange-100 text-orange-700",
+  suspended: "bg-red-100 text-red-600",
   cancelled: "bg-red-100 text-red-600",
   lost: "bg-red-100 text-red-600",
   returned: "bg-orange-100 text-orange-700",

@@ -5,14 +5,28 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Bike,
+  Building2,
   LayoutDashboard,
   LogOut,
   Package,
   Plus,
   Receipt,
+  ShieldCheck,
   Store,
+  Users,
+  Wallet,
 } from "lucide-react";
-import { clearAuth, getToken, getUser, logout, type User } from "@/lib/api";
+import {
+  getTenant,
+  getToken,
+  getUser,
+  hasRole,
+  loginPath,
+  logout,
+  refreshMe,
+  type TenantBrand,
+  type User,
+} from "@/lib/api";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -24,34 +38,74 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-const NAV = [
+type NavItem = {
+  label: string;
+  href: string;
+  icon: typeof LayoutDashboard;
+  /** Show only when the user has one of these roles; undefined = everyone. */
+  roles?: string[];
+};
+
+const NAV: NavItem[] = [
   { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
   { label: "Parcels", href: "/dashboard/parcels", icon: Package },
+  { label: "Payments", href: "/dashboard/payments", icon: Wallet, roles: ["provider-admin", "manager"] },
   { label: "Riders", href: "/dashboard/riders", icon: Bike },
   { label: "Pickup points", href: "/dashboard/pickup-points", icon: Store },
-  { label: "Billing", href: "/dashboard/billing", icon: Receipt },
+  { label: "Admin", href: "/dashboard/admin", icon: ShieldCheck, roles: ["provider-admin"] },
+  { label: "Staff", href: "/dashboard/admin/staff", icon: Users, roles: ["provider-admin"] },
+  { label: "Branches", href: "/dashboard/admin/branches", icon: Building2, roles: ["provider-admin"] },
+  { label: "Billing", href: "/dashboard/billing", icon: Receipt, roles: ["provider-admin"] },
 ];
+
+function visibleNav(user: User | null): NavItem[] {
+  return NAV.filter((n) => !n.roles || n.roles.some((r) => hasRole(user, r)));
+}
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [ready, setReady] = useState(false);
   const [user, setUserState] = useState<User | null>(null);
+  const [brand, setBrand] = useState<TenantBrand | null>(null);
 
   useEffect(() => {
     if (!getToken()) {
-      router.replace("/login");
+      // Back to the door this browser came in through.
+      router.replace(loginPath());
       return;
     }
-    setUserState(getUser());
+    const u = getUser();
+    // Platform staff live in the console, not the tenant dashboard.
+    if (hasRole(u, "super-admin")) {
+      router.replace("/console");
+      return;
+    }
+
+    // Paint instantly from the caches…
+    setUserState(u);
+    setBrand(getTenant());
     setReady(true);
+
+    // …then revalidate against the server: refreshes who is signed in and
+    // whose brand to wear; a revoked token 401s and bounces to their door.
+    refreshMe()
+      .then((fresh) => {
+        setUserState(fresh);
+        setBrand(getTenant());
+      })
+      .catch(() => {
+        /* 401 already handled by the api layer */
+      });
   }, [router]);
 
   async function onLogout() {
     await logout();
-    clearAuth();
-    router.replace("/login");
+    router.replace(loginPath());
   }
+
+  const brandPrimary = brand?.theme?.colors?.primary || brand?.brand_color || "#6FCF97";
+  const brandName = brand?.display_name;
 
   if (!ready) {
     return (
@@ -66,14 +120,35 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       {/* Sidebar (desktop) */}
       <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col border-r border-[#E6EFE9] bg-white lg:flex">
         <div className="flex h-20 items-center gap-2.5 px-6">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/figma/logo.svg" alt="SasaSend" className="h-8 w-auto" />
-          <span className="font-display text-lg font-extrabold tracking-tight text-[#204945]">
-            Sasa<span className="text-[#3CBD96]">Send</span>
-          </span>
+          {brandName ? (
+            <>
+              {brand?.logo_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={brand.logo_url} alt={brandName} className="h-8 w-auto" />
+              ) : (
+                <span
+                  className="grid size-8 shrink-0 place-items-center rounded-lg text-sm font-extrabold text-white"
+                  style={{ background: brandPrimary }}
+                >
+                  {brandName.charAt(0).toUpperCase()}
+                </span>
+              )}
+              <span className="font-display truncate text-lg font-extrabold tracking-tight text-[#204945]">
+                {brandName}
+              </span>
+            </>
+          ) : (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/figma/logo.svg" alt="" className="h-8 w-auto" />
+              <span className="font-display text-lg font-extrabold tracking-tight text-[#204945]">
+                Sasa<span className="text-[#3CBD96]">Send</span>
+              </span>
+            </>
+          )}
         </div>
         <nav className="flex-1 space-y-1 px-3 py-2">
-          {NAV.map((n) => {
+          {visibleNav(user).map((n) => {
             const active = pathname === n.href;
             return (
               <Link
@@ -108,16 +183,38 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         {/* Topbar */}
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-[#E6EFE9] bg-white/90 px-4 backdrop-blur sm:px-6 lg:px-8">
           <div className="flex items-center gap-2.5 lg:hidden">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/figma/logo.svg" alt="SasaSend" className="h-7 w-auto" />
-            <span className="font-display text-base font-extrabold text-[#204945]">
-              Sasa<span className="text-[#3CBD96]">Send</span>
-            </span>
+            {brandName ? (
+              <>
+                {brand?.logo_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={brand.logo_url} alt={brandName} className="h-7 w-auto" />
+                ) : (
+                  <span
+                    className="grid size-7 shrink-0 place-items-center rounded-lg text-xs font-extrabold text-white"
+                    style={{ background: brandPrimary }}
+                  >
+                    {brandName.charAt(0).toUpperCase()}
+                  </span>
+                )}
+                <span className="font-display truncate text-base font-extrabold text-[#204945]">
+                  {brandName}
+                </span>
+              </>
+            ) : (
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/figma/logo.svg" alt="" className="h-7 w-auto" />
+                <span className="font-display text-base font-extrabold text-[#204945]">
+                  Sasa<span className="text-[#3CBD96]">Send</span>
+                </span>
+              </>
+            )}
           </div>
           <div className="ml-auto flex items-center gap-3">
             <Link
               href="/dashboard/parcels/new"
-              className="inline-flex items-center gap-2 rounded-lg bg-[#6FCF97] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#5bbf86]"
+              className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+              style={{ background: brandPrimary }}
             >
               <Plus className="size-4" />
               <span className="hidden sm:inline">Book a delivery</span>
@@ -151,7 +248,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         {/* Mobile nav */}
         <nav className="flex gap-2 overflow-x-auto border-b border-[#E6EFE9] bg-white px-4 py-2 lg:hidden">
-          {NAV.map((n) => {
+          {visibleNav(user).map((n) => {
             const active = pathname === n.href;
             return (
               <Link
