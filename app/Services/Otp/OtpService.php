@@ -71,7 +71,12 @@ class OtpService
             'attempts'        => 0,
         ]);
 
-        $message = "Your SasaSend delivery code is: {$code}. Valid for " . self::TTL_MINUTES . " minutes.";
+        // White-label: the recipient sees the COURIER's brand, not "SasaSend".
+        $brand     = $provider->brandName();
+        $recipient = $parcel->recipientFirstName();
+        $message = "Hi {$recipient}, your {$brand} delivery code is {$code}. "
+            . "Give it to the delivery agent to confirm receipt. Valid for " . self::TTL_MINUTES . " minutes. "
+            . "Do not share it with anyone else.";
 
         // Prefer the SMS module's queue helper if present (it writes an
         // sms_messages row + handles per-provider credentials); fall back to a

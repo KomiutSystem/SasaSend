@@ -9,8 +9,10 @@ use App\Http\Resources\ParcelResource;
 use App\Models\Parcel;
 use App\Policies\DeliveryOtpPolicy;
 use App\Services\Otp\OtpService;
+use App\Support\Sms\Sms;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -104,6 +106,9 @@ class OtpController extends Controller
             'note'       => 'Delivery confirmed via OTP.',
         ]);
 
+        // The second (and final) customer notification: parcel delivered.
+        $this->sendDeliveredNotifications($parcel);
+
         return response()->json([
             'message' => 'Delivery confirmed.',
             'data'    => new ParcelResource($parcel->fresh()),
@@ -117,6 +122,38 @@ class OtpController extends Controller
     private function findByCode(string $code): Parcel
     {
         return Parcel::where('tracking_code', $code)->firstOrFail();
+    }
+
+    /**
+     * SMS both parties that the parcel has been delivered — the closing
+     * notification of the journey. Best-effort: a gateway hiccup must never
+     * fail the confirmation that already succeeded.
+     */
+    private function sendDeliveredNotifications(Parcel $parcel): void
+    {
+        $code      = $parcel->tracking_code;
+        $brand     = $parcel->provider->brandName();
+        $sender    = $parcel->senderFirstName();
+        $recipient = $parcel->recipientFirstName();
+
+        try {
+            Sms::queue(
+                $parcel->provider,
+                $parcel->sender_phone,
+                "Hi {$sender}, your parcel {$code} has been delivered to {$parcel->recipient_name}. Thank you for using {$brand}.",
+            );
+            Sms::queue(
+                $parcel->provider,
+                $parcel->recipient_phone,
+                "Hi {$recipient}, your parcel {$code} from {$parcel->sender_name} has been delivered. Thank you for choosing {$brand}.",
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Delivered notification SMS dispatch failed', [
+                'tracking_code' => $code,
+                'provider_id'   => $parcel->provider_id,
+                'error'         => $e->getMessage(),
+            ]);
+        }
     }
 
     /**

@@ -8,6 +8,7 @@ use App\Services\Sms\SmsGateway;
 use App\Support\CurrentProvider;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Throwable;
 
 /**
  * Queued job that sends a single SMS via the provider's gateway credentials
@@ -53,17 +54,47 @@ class SendSmsJob implements ShouldQueue
         $currentProvider->set($this->provider->id);
 
         try {
+            // Stable across retries of the SAME queued job, so a retry resolves
+            // the row written by the first attempt instead of sending again.
+            $key = $this->idempotencyKey();
+
+            // Ensure the audit row exists BEFORE we touch the gateway, so a
+            // timeout can never lose it. firstOrCreate is keyed on the unique
+            // idempotency_key, so a retry reuses the existing row.
+            $message = SmsMessage::firstOrCreate(
+                ['idempotency_key' => $key],
+                [
+                    'provider_id' => $this->provider->id,
+                    'to'          => $this->to,
+                    'body'        => $this->body,
+                    'status'      => 'pending',
+                ],
+            );
+
+            // Already delivered to the gateway on a previous attempt — a retry
+            // must NOT double-send. Treat as a no-op.
+            if ($message->status === 'sent') {
+                return;
+            }
+
             $creds = array_merge(
                 $this->provider->smsCredentials(),
                 ['country' => $this->provider->country],
             );
 
-            $result = $gateway->send($this->to, $this->body, $creds);
+            try {
+                $result = $gateway->send($this->to, $this->body, $creds);
+            } catch (Throwable $e) {
+                // Connection failure / timeout: keep the row as 'failed' and
+                // rethrow so the queue retries. The next attempt finds the row
+                // by key; since it is not 'sent', it retries cleanly without
+                // double-sending.
+                $message->update(['status' => 'failed']);
 
-            SmsMessage::create([
-                'provider_id'        => $this->provider->id,
-                'to'                 => $this->to,
-                'body'               => $this->body,
+                throw $e;
+            }
+
+            $message->update([
                 'gateway_message_id' => $result->messageId,
                 'status'             => $result->success ? 'sent' : 'failed',
                 'network_id'         => $result->raw['responses'][0]['networkid']
@@ -78,5 +109,48 @@ class SendSmsJob implements ShouldQueue
             // Always clear the tenant context after the job finishes.
             $currentProvider->set(null);
         }
+    }
+
+    /**
+     * Handle a job that has exhausted its retries. Ensures the audit row is
+     * marked 'failed' (it may already exist from an earlier attempt).
+     */
+    public function failed(?Throwable $exception): void
+    {
+        $key = $this->idempotencyKey();
+
+        $message = SmsMessage::withoutGlobalScopes()
+            ->where('idempotency_key', $key)
+            ->first();
+
+        if ($message === null) {
+            // Job died before any row was written — record the failure now.
+            SmsMessage::firstOrCreate(
+                ['idempotency_key' => $key],
+                [
+                    'provider_id' => $this->provider->id,
+                    'to'          => $this->to,
+                    'body'        => $this->body,
+                    'status'      => 'failed',
+                ],
+            );
+
+            return;
+        }
+
+        if ($message->status !== 'sent') {
+            $message->update(['status' => 'failed']);
+        }
+    }
+
+    /**
+     * A retry-stable idempotency key. Uses the queued job's uuid (constant
+     * across that job's retries); falls back to a deterministic hash of the
+     * send identity when there is no queue context (e.g. sync dispatch).
+     */
+    protected function idempotencyKey(): string
+    {
+        return $this->job?->uuid()
+            ?? hash('sha256', $this->provider->id.'|'.$this->to.'|'.$this->body);
     }
 }

@@ -35,13 +35,16 @@ class SmsMessage extends Model
         'cost',
         'dlr_status',
         'sent_at',
+        'idempotency_key',
+        'dlr_attempts',
     ];
 
     protected function casts(): array
     {
         return [
-            'cost'    => 'integer',
-            'sent_at' => 'datetime',
+            'cost'         => 'integer',
+            'sent_at'      => 'datetime',
+            'dlr_attempts' => 'integer',
         ];
     }
 
@@ -51,12 +54,17 @@ class SmsMessage extends Model
 
     /**
      * Scope to messages that were sent but have no DLR yet (eligible for polling).
+     *
+     * Excludes messages older than 48h and those already polled 10+ times so we
+     * stop re-polling stuck messages whose DLR will never arrive.
      */
     public function scopePendingDlr(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
     {
         return $query
             ->where('status', 'sent')
             ->whereNotNull('gateway_message_id')
-            ->whereNull('dlr_status');
+            ->whereNull('dlr_status')
+            ->where('created_at', '>=', now()->subHours(48))
+            ->where('dlr_attempts', '<', 10);
     }
 }

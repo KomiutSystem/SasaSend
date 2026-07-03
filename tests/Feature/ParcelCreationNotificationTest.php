@@ -82,7 +82,7 @@ test('creating a parcel SMSs the tracking code to both sender and recipient', fu
         $job->to === $recipientPhone && str_contains($job->body, $code));
 });
 
-test('marking a parcel ready for pickup SMSs both parties (once)', function () {
+test('milestone transitions (ready / out for delivery) send no SMS — customers track with the code', function () {
     Queue::fake();
     $this->seed(RoleSeeder::class);
     ['pickup' => $pickup] = bootstrapNotifyTenant();
@@ -91,35 +91,76 @@ test('marking a parcel ready for pickup SMSs both parties (once)', function () {
         'email' => 'agent@notify.test', 'password' => 'password',
     ])->assertOk()->json('token');
 
-    $sender = '+254712000010';
-    $recipient = '+254712000011';
-
     $code = $this->withToken($token)->postJson('/api/parcels', [
-        'sender_name' => 'Alice', 'sender_phone' => $sender,
-        'recipient_name' => 'Bob', 'recipient_phone' => $recipient,
+        'sender_name' => 'Alice', 'sender_phone' => '+254712000010',
+        'recipient_name' => 'Bob', 'recipient_phone' => '+254712000011',
         'origin_pickup_point_id' => $pickup->id, 'delivery_type' => 'pickup',
         'destination_pickup_point_id' => $pickup->id,
     ])->assertCreated()->json('data.tracking_code');
 
-    // Walk to arrived_at_destination, then mark ready.
+    // Creation sends exactly two messages (sender + recipient).
+    Queue::assertPushed(SendSmsJob::class, 2);
+
+    // Walking the milestones adds NO further SMS — customers track with the code.
     $this->withToken($token)->postJson("/api/parcels/{$code}/receive")->assertOk();
     $this->withToken($token)->postJson("/api/parcels/{$code}/handover")->assertOk();
     $this->withToken($token)->postJson("/api/parcels/{$code}/arrive")->assertOk();
     $this->withToken($token)->postJson("/api/parcels/{$code}/ready")->assertOk();
 
-    Queue::assertPushed(SendSmsJob::class, fn (SendSmsJob $j) =>
-        $j->to === $recipient && str_contains(strtolower($j->body), 'ready for pickup') && str_contains($j->body, $code));
-    Queue::assertPushed(SendSmsJob::class, fn (SendSmsJob $j) =>
-        $j->to === $sender && str_contains(strtolower($j->body), 'ready') && str_contains($j->body, $code));
-
-    // Idempotency: re-calling /ready is a no-op and sends nothing more.
-    $this->withToken($token)->postJson("/api/parcels/{$code}/ready")->assertOk();
-
-    expect(Queue::pushed(SendSmsJob::class, fn (SendSmsJob $j) =>
-        $j->to === $recipient && str_contains(strtolower($j->body), 'ready for pickup'))->count())->toBe(1);
+    Queue::assertPushed(SendSmsJob::class, 2);
 });
 
-test('dispatching a parcel out for delivery SMSs both parties', function () {
+test('all customer SMS carry the courier brand name, never the platform name', function () {
+    Queue::fake();
+    $this->seed(RoleSeeder::class);
+
+    // A white-label tenant with its own brand. Its customers must see THIS name.
+    $plan = SubscriptionPlan::factory()->create();
+    $provider = Provider::factory()->create([
+        'slug' => 'acme-co', 'subdomain' => 'acme-co',
+        'name' => 'Acme Legal Holdings Ltd', 'display_name' => 'Acme Couriers',
+        'country' => 'KE', 'currency' => 'KES', 'subscription_plan_id' => $plan->id,
+    ]);
+    $agent = User::factory()->create([
+        'provider_id' => $provider->id, 'email' => 'agent@acme.test',
+        'password' => Hash::make('password'),
+    ]);
+    $agent->assignRole('agent');
+
+    app(CurrentProvider::class)->set($provider->id);
+    $pickup = PickupPoint::create([
+        'name' => 'Hub', 'country' => 'KE', 'town' => 'Nairobi',
+        'address' => 'CBD', 'status' => 'active',
+    ]);
+    app(CurrentProvider::class)->set(null);
+
+    $token = $this->postJson('/api/auth/login', [
+        'email' => 'agent@acme.test', 'password' => 'password',
+    ])->assertOk()->json('token');
+
+    $code = $this->withToken($token)->postJson('/api/parcels', [
+        'sender_name' => 'Alice', 'sender_phone' => '+254712000010',
+        'recipient_name' => 'Bob', 'recipient_phone' => '+254712000011',
+        'origin_pickup_point_id' => $pickup->id, 'delivery_type' => 'pickup',
+        'destination_pickup_point_id' => $pickup->id,
+    ])->assertCreated()->json('data.tracking_code');
+
+    // Creation notifications are branded with the courier name, not "SasaSend".
+    Queue::assertPushed(SendSmsJob::class, fn (SendSmsJob $j) =>
+        str_contains($j->body, 'Acme Couriers') && ! str_contains($j->body, 'SasaSend'));
+
+    // Walk to ready_for_pickup, then the OTP delivery code must also be branded.
+    $this->withToken($token)->postJson("/api/parcels/{$code}/receive")->assertOk();
+    $this->withToken($token)->postJson("/api/parcels/{$code}/handover")->assertOk();
+    $this->withToken($token)->postJson("/api/parcels/{$code}/arrive")->assertOk();
+    $this->withToken($token)->postJson("/api/parcels/{$code}/ready")->assertOk();
+    $this->withToken($token)->postJson("/api/parcels/{$code}/otp")->assertCreated();
+
+    Queue::assertPushed(SendSmsJob::class, fn (SendSmsJob $j) =>
+        str_contains($j->body, 'Acme Couriers delivery code') && ! str_contains($j->body, 'SasaSend'));
+});
+
+test('confirming delivery SMSs both parties that the parcel was delivered', function () {
     Queue::fake();
     $this->seed(RoleSeeder::class);
     ['pickup' => $pickup] = bootstrapNotifyTenant();
@@ -138,13 +179,29 @@ test('dispatching a parcel out for delivery SMSs both parties', function () {
         'destination_address' => '12 River Road, Nairobi',
     ])->assertCreated()->json('data.tracking_code');
 
+    // Drive to out_for_delivery.
     $this->withToken($token)->postJson("/api/parcels/{$code}/receive")->assertOk();
     $this->withToken($token)->postJson("/api/parcels/{$code}/handover")->assertOk();
     $this->withToken($token)->postJson("/api/parcels/{$code}/arrive")->assertOk();
     $this->withToken($token)->postJson("/api/parcels/{$code}/dispatch")->assertOk();
 
+    // Plant a known OTP code, then confirm delivery.
+    $parcel = \App\Models\Parcel::withoutGlobalScopes()->where('tracking_code', $code)->first();
+    \App\Models\DeliveryOtp::create([
+        'provider_id'     => $parcel->provider_id,
+        'parcel_id'       => $parcel->id,
+        'recipient_phone' => $parcel->recipient_phone,
+        'code_hash'       => Hash::make('123456'),
+        'expires_at'      => now()->addMinutes(30),
+        'confirmed_at'    => null,
+        'attempts'        => 0,
+    ]);
+
+    $this->withToken($token)->postJson("/api/parcels/{$code}/confirm", ['code' => '123456'])->assertOk();
+
+    // The closing notification: both parties told it was delivered.
     Queue::assertPushed(SendSmsJob::class, fn (SendSmsJob $j) =>
-        $j->to === $recipient && str_contains(strtolower($j->body), 'out for delivery') && str_contains($j->body, $code));
+        $j->to === $recipient && str_contains(strtolower($j->body), 'delivered') && str_contains($j->body, $code));
     Queue::assertPushed(SendSmsJob::class, fn (SendSmsJob $j) =>
-        $j->to === $sender && str_contains(strtolower($j->body), 'out for delivery') && str_contains($j->body, $code));
+        $j->to === $sender && str_contains(strtolower($j->body), 'delivered') && str_contains($j->body, $code));
 });
