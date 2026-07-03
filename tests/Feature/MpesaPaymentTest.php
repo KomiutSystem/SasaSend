@@ -47,44 +47,8 @@ function makePayingProvider(array $invoiceAttributes = [], array $providerAttrib
     return compact('provider', 'user', 'invoice');
 }
 
-/** Fake the Daraja OAuth + STK push endpoints with an accepted push. */
-function fakeDarajaAccepted(string $checkoutId = 'ws_CO_TEST_123'): void
-{
-    Http::fake([
-        '*/oauth/v1/generate*' => Http::response([
-            'access_token' => 'fake-token',
-            'expires_in'   => '3599',
-        ], 200),
-        '*/mpesa/stkpush/v1/processrequest' => Http::response([
-            'MerchantRequestID'   => 'mr-1',
-            'CheckoutRequestID'   => $checkoutId,
-            'ResponseCode'        => '0',
-            'ResponseDescription' => 'Success. Request accepted for processing',
-            'CustomerMessage'     => 'Success. Request accepted for processing',
-        ], 200),
-    ]);
-}
-
-/** Build a Daraja stkCallback body. */
-function stkCallback(string $checkoutId, int $resultCode, array $metadata = []): array
-{
-    $stk = [
-        'MerchantRequestID' => 'mr-1',
-        'CheckoutRequestID' => $checkoutId,
-        'ResultCode'        => $resultCode,
-        'ResultDesc'        => $resultCode === 0 ? 'The service request is processed successfully.' : 'Request cancelled by user',
-    ];
-
-    if ($resultCode === 0) {
-        $items = [];
-        foreach ($metadata as $name => $value) {
-            $items[] = ['Name' => $name, 'Value' => $value];
-        }
-        $stk['CallbackMetadata'] = ['Item' => $items];
-    }
-
-    return ['Body' => ['stkCallback' => $stk]];
-}
+// fakeDarajaAccepted() and stkCallback() are shared Daraja test helpers,
+// defined in tests/Pest.php so both this and ParcelPaymentTest can use them.
 
 // ---------------------------------------------------------------------------
 // Pay endpoint

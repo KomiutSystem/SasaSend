@@ -6,6 +6,8 @@ use App\Models\Invoice;
 use App\Models\Parcel;
 use App\Models\Payment;
 use App\Models\Provider;
+use App\Models\Till;
+use App\Models\TillPayment;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -96,6 +98,23 @@ class MpesaCallbackController extends Controller
         if ($payment->parcel_id !== null) {
             $parcel = Parcel::withoutGlobalScopes()->find($payment->parcel_id);
             $parcel?->markFeePaid('stk', $receipt);
+
+            // Mirror onto the till ledger so it shows on the Payments page and
+            // rolls up to the branch manager whose till received the money.
+            $till = $payment->till_id !== null
+                ? Till::withoutGlobalScopes()->find($payment->till_id)
+                : null;
+
+            if ($parcel !== null && $till !== null && $receipt !== null) {
+                TillPayment::recordFromParcel(
+                    $parcel,
+                    $till,
+                    $receipt,
+                    (int) $payment->amount,
+                    $payment->phone,
+                    'stk',
+                );
+            }
 
             return;
         }

@@ -33,6 +33,7 @@ class Payment extends Model
         'provider_id',
         'invoice_id',
         'parcel_id',
+        'till_id',
         'amount',
         'currency',
         'phone',
@@ -72,6 +73,14 @@ class Payment extends Model
     public function parcel(): BelongsTo
     {
         return $this->belongsTo(Parcel::class);
+    }
+
+    /**
+     * The branch till an STK parcel payment was pushed to (nullable).
+     */
+    public function till(): BelongsTo
+    {
+        return $this->belongsTo(Till::class);
     }
 
     // -------------------------------------------------------------------------

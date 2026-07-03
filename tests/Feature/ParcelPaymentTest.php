@@ -7,6 +7,7 @@ use App\Models\PickupPoint;
 use App\Models\Provider;
 use App\Models\SubscriptionPlan;
 use App\Models\Till;
+use App\Models\TillPayment;
 use App\Models\User;
 use App\Support\CurrentProvider;
 use Database\Seeders\RoleSeeder;
@@ -115,6 +116,35 @@ test('the Daraja success callback settles the parcel and logs a payment event', 
     expect($parcel->payment_ref)->toBe('TGH7SK61SV');
     expect($parcel->paid_at)->not->toBeNull();
     expect($parcel->trackingEvents()->where('type', 'payment')->exists())->toBeTrue();
+
+    // It must also appear on the till ledger (Payments page) routed to the
+    // branch till that received it, so admin + that branch manager can see it.
+    $tp = TillPayment::withoutGlobalScopes()->where('trans_id', 'TGH7SK61SV')->first();
+    expect($tp)->not->toBeNull();
+    expect($tp->till_id)->not->toBeNull();
+    expect($tp->branch_id)->not->toBeNull();
+    expect($tp->amount)->toBe(15000);
+    expect($tp->bill_ref)->toBe($parcel->tracking_code);
+});
+
+test('an STK parcel payment is visible on the Payments (till) list', function () {
+    ['user' => $user, 'parcel' => $parcel] = makeParcelPaymentWorld();
+    fakeDarajaAccepted('ws_CO_PARCEL_LIST');
+
+    $this->actingAs($user, 'sanctum')
+        ->postJson("/api/parcels/{$parcel->tracking_code}/pay/stk")
+        ->assertStatus(202);
+
+    $this->postJson('/api/payments/callback', stkCallback('ws_CO_PARCEL_LIST', 0, [
+        'MpesaReceiptNumber' => 'QWE123RTY4',
+        'Amount'             => 150,
+    ]))->assertOk();
+
+    $this->actingAs($user, 'sanctum')
+        ->getJson('/api/till-payments')
+        ->assertOk()
+        ->assertJsonFragment(['trans_id' => 'QWE123RTY4'])
+        ->assertJsonPath('meta.total_amount', 15000);
 });
 
 test('a failed/cancelled callback fails the payment and returns the parcel to unpaid', function () {
@@ -171,6 +201,22 @@ test('staff record a till payment with the M-Pesa code; parcel is paid', functio
     $parcel = $parcel->fresh();
     expect($parcel->payment_method)->toBe('till');
     expect($parcel->payment_ref)->toBe('TGH1AB23CD');
+
+    // A recorded till payment lands on the till ledger too.
+    $tp = TillPayment::withoutGlobalScopes()->where('trans_id', 'TGH1AB23CD')->first();
+    expect($tp)->not->toBeNull();
+    expect($tp->bill_ref)->toBe($parcel->tracking_code);
+    expect($tp->amount)->toBe(15000);
+});
+
+test('a cash payment does NOT create a till-ledger row', function () {
+    ['user' => $user, 'parcel' => $parcel] = makeParcelPaymentWorld();
+
+    $this->actingAs($user, 'sanctum')
+        ->postJson("/api/parcels/{$parcel->tracking_code}/pay/record", ['method' => 'cash'])
+        ->assertOk();
+
+    expect(TillPayment::withoutGlobalScopes()->count())->toBe(0);
 });
 
 test('a till payment requires the M-Pesa transaction code', function () {

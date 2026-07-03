@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Parcel;
 use App\Models\Payment;
 use App\Models\Till;
+use App\Models\TillPayment;
 use App\Services\Payment\PaymentGateway;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -72,6 +73,7 @@ class ParcelPaymentController extends Controller
 
         $payment = Payment::create([
             'parcel_id' => $parcel->id,
+            'till_id'   => $till?->id, // so the callback can mirror it to the till ledger
             'amount'    => (int) $parcel->delivery_fee,
             'currency'  => 'KES',
             'phone'     => $phone,
@@ -134,8 +136,9 @@ class ParcelPaymentController extends Controller
         }
 
         $validated = $request->validate([
-            'method' => ['required', 'string', 'in:till,cash'],
-            'ref'    => ['required_if:method,till', 'nullable', 'string', 'max:30'],
+            'method'  => ['required', 'string', 'in:till,cash'],
+            'ref'     => ['required_if:method,till', 'nullable', 'string', 'max:30'],
+            'till_id' => ['sometimes', 'nullable', 'integer'],
         ], [
             'ref.required_if' => 'Enter the M-Pesa transaction code from the payment confirmation SMS.',
         ]);
@@ -145,10 +148,46 @@ class ParcelPaymentController extends Controller
             'actor_id'   => $request->user()->id,
         ]);
 
+        // A till (Buy Goods) payment is real money on a branch till, so mirror
+        // it onto the till ledger — same as an STK payment — so it appears on
+        // the Payments page and rolls up to that branch's manager. Cash is not
+        // till money, so it stays on the parcel only.
+        if ($validated['method'] === 'till') {
+            $till = $this->resolveTill($request, $validated['till_id'] ?? null);
+
+            if ($till !== null) {
+                TillPayment::recordFromParcel(
+                    $parcel,
+                    $till,
+                    (string) $validated['ref'],
+                    (int) $parcel->delivery_fee,
+                    $parcel->sender_phone,
+                    'till',
+                );
+            }
+        }
+
         return response()->json([
             'message'        => 'Payment recorded.',
             'payment_status' => Parcel::PAYMENT_PAID,
         ]);
+    }
+
+    /**
+     * Which till a manual payment landed on: an explicit choice, else the
+     * recording staff member's own branch till, else any active till.
+     */
+    protected function resolveTill(Request $request, ?int $tillId): ?Till
+    {
+        if ($tillId !== null) {
+            return Till::active()->find($tillId);
+        }
+
+        $branchId = $request->user()->branch_id;
+
+        return $branchId !== null
+            ? Till::active()->where('branch_id', $branchId)->first() ?? Till::active()->first()
+            : Till::active()->first();
     }
 
     /**
