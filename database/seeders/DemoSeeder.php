@@ -42,14 +42,20 @@ class DemoSeeder extends Seeder
             ['slug' => 'demo-courier'],
             [
                 'name'                 => 'Demo Courier Co',
+                'display_name'         => 'Demo Courier',
                 'country'              => 'KE',
                 'currency'             => 'KES',
                 'status'               => 'active',
                 'subscription_plan_id' => $plan->id,
-                'sms_shortcode'        => 'DEMO',
-                'sms_partner_id'       => '0000',
-                'sms_apikey'           => 'demo-api-key',
-                'sms_sender'           => 'DEMO',
+                'subdomain'            => 'demo-courier',
+                'brand_color'          => '#16a34a',
+                // Per-provider SMS gateway credentials. Real credentials (e.g. a
+                // live Advanta/TenaSMS sub-account) are supplied via local .env
+                // so secrets never land in the repo; falls back to demo values.
+                'sms_shortcode'        => env('DEMO_SMS_SHORTCODE', 'DEMO'),
+                'sms_partner_id'       => env('DEMO_SMS_PARTNER_ID', '0000'),
+                'sms_apikey'           => env('DEMO_SMS_API_KEY', 'demo-api-key'),
+                'sms_sender'           => env('DEMO_SMS_SENDER', 'DEMO'),
             ],
         );
 
