@@ -124,12 +124,13 @@ test('rider posts GPS while out for delivery → ping stored and broadcast carri
     ]);
 
     Event::assertDispatched(RiderLocationUpdated::class, function ($e) use ($parcel) {
-        // Broadcast on the parcel's public channel.
-        expect($e->broadcastOn()[0]->name)->toBe('parcel.'.$parcel->tracking_code);
+        // Broadcast on the parcel's PRIVATE (tenant-only) channel, keyed by id.
+        expect($e->broadcastOn()[0]->name)->toBe('private-parcel.'.$parcel->id);
         // Payload is GPS-only — never the rider's identity or phone.
         expect(array_keys($e->broadcastWith()))->toEqualCanonicalizing(['lat', 'lng', 'recorded_at']);
 
-        return $e->trackingCode === $parcel->tracking_code
+        return $e->parcelId === $parcel->id
+            && $e->trackingCode === $parcel->tracking_code
             && (float) $e->lat === -1.2921
             && (float) $e->lng === 36.8219;
     });
@@ -175,7 +176,9 @@ test('public latest-location is exposed only while out for delivery', function (
     $this->getJson("/api/track/{$parcel->tracking_code}/location")
         ->assertOk()
         ->assertJsonPath('tracking', true)
-        ->assertJsonPath('channel', 'parcel.'.$parcel->tracking_code)
+        // The public poll endpoint must NOT hand out a joinable channel name —
+        // the realtime stream is now a private, tenant-only channel.
+        ->assertJsonMissingPath('channel')
         ->assertJsonPath('location.lat', -1.30);
 
     // Once delivered, the live stream is closed off.
@@ -201,5 +204,61 @@ test('a provider cannot assign another provider\'s rider', function () {
     // Provider A references Provider B's rider id → tenant scope hides it → 404.
     $this->withToken($tokenA)
         ->postJson("/api/parcels/{$parcelA->tracking_code}/assign-rider", ['rider_id' => $riderB->id])
+        ->assertNotFound();
+});
+
+test('the delivery token stops working after delivery is confirmed', function () {
+    $this->seed(RoleSeeder::class);
+    ['provider' => $p, 'rider' => $rider, 'pickup' => $pickup] =
+        bootstrapTrackingTenant('track-co', 'agent@track.test');
+    $parcel = makeTrackableParcel($p, $pickup);
+
+    app(CurrentProvider::class)->set($p->id);
+    $token = $parcel->assignRider($rider);
+
+    // The link works while out for delivery.
+    $parcel->refresh();
+    app(CurrentProvider::class)->set(null);
+
+    $this->postJson("/api/rider/{$token}/location", ['lat' => -1.2, 'lng' => 36.8])
+        ->assertCreated();
+
+    // Confirm delivery → token hash is revoked (set null).
+    app(CurrentProvider::class)->set($p->id);
+    $parcel->confirmDelivery();
+    app(CurrentProvider::class)->set(null);
+
+    expect($parcel->fresh()->delivery_token_hash)->toBeNull();
+
+    // The same plaintext token now resolves nothing → 404.
+    $this->postJson("/api/rider/{$token}/location", ['lat' => -1.2, 'lng' => 36.8])
+        ->assertNotFound();
+});
+
+test('reassigning to a new rider rotates the token (old token 404s)', function () {
+    $this->seed(RoleSeeder::class);
+    ['provider' => $p, 'rider' => $rider1, 'pickup' => $pickup] =
+        bootstrapTrackingTenant('track-co', 'agent@track.test');
+
+    app(CurrentProvider::class)->set($p->id);
+    $rider2 = Rider::create([
+        'name' => 'Rider Two', 'phone' => '+254712000002', 'status' => 'active',
+    ]);
+    app(CurrentProvider::class)->set(null);
+
+    $parcel = makeTrackableParcel($p, $pickup);
+
+    app(CurrentProvider::class)->set($p->id);
+    $oldToken = $parcel->assignRider($rider1);
+    $newToken = $parcel->assignRider($rider2);
+    app(CurrentProvider::class)->set(null);
+
+    expect($newToken)->not->toBe($oldToken);
+
+    // New token works; old token is dead.
+    $this->postJson("/api/rider/{$newToken}/location", ['lat' => -1.2, 'lng' => 36.8])
+        ->assertCreated();
+
+    $this->postJson("/api/rider/{$oldToken}/location", ['lat' => -1.2, 'lng' => 36.8])
         ->assertNotFound();
 });

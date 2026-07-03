@@ -24,8 +24,11 @@ Route::middleware(['auth:sanctum', 'tenant'])->group(function () {
 });
 
 // Rider PWA posts GPS pings using the opaque delivery token (no login).
+// Throttled per-token (named limiter) so riders sharing a carrier IP don't
+// starve each other's budget.
 Route::post('rider/{token}/location', [RiderTrackingController::class, 'pushLocation'])
-    ->middleware('throttle:120,1');
+    ->middleware('throttle:rider-ping');
 
 // Public: latest known position for a tracking code (poll fallback / initial map center).
-Route::get('track/{code}/location', [RiderTrackingController::class, 'latestLocation']);
+Route::get('track/{code}/location', [RiderTrackingController::class, 'latestLocation'])
+    ->middleware('throttle:public-tracking');

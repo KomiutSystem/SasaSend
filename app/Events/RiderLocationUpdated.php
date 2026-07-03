@@ -2,8 +2,8 @@
 
 namespace App\Events;
 
-use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
@@ -11,8 +11,9 @@ use Illuminate\Queue\SerializesModels;
 /**
  * Broadcast when a rider posts a new GPS ping for an out-for-delivery parcel.
  *
- * Channel:  parcel.{trackingCode}   (public — the tracking code is the
- *           capability token a sender/recipient already holds)
+ * Channel:  parcel.{id}   (PRIVATE — live GPS is sensitive; only a same-tenant
+ *           authenticated user may subscribe, and only while the parcel is
+ *           out_for_delivery. See routes/channels.php.)
  * Payload:  lat, lng, recorded_at ONLY — never the rider's identity or phone.
  *
  * Implements ShouldBroadcast (queued) so a slow/unconfigured Pusher never
@@ -23,6 +24,7 @@ class RiderLocationUpdated implements ShouldBroadcast
     use Dispatchable, InteractsWithSockets, SerializesModels;
 
     public function __construct(
+        public int $parcelId,
         public string $trackingCode,
         public float $lat,
         public float $lng,
@@ -31,12 +33,12 @@ class RiderLocationUpdated implements ShouldBroadcast
     }
 
     /**
-     * @return array<int, Channel>
+     * @return array<int, PrivateChannel>
      */
     public function broadcastOn(): array
     {
         return [
-            new Channel('parcel.'.$this->trackingCode),
+            new PrivateChannel('parcel.'.$this->parcelId),
         ];
     }
 

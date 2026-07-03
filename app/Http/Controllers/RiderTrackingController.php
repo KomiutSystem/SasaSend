@@ -89,6 +89,7 @@ class RiderTrackingController extends Controller
         ]);
 
         event(new RiderLocationUpdated(
+            parcelId: $parcel->id,
             trackingCode: $parcel->tracking_code,
             lat: (float) $validated['lat'],
             lng: (float) $validated['lng'],
@@ -116,15 +117,20 @@ class RiderTrackingController extends Controller
             ]);
         }
 
+        // reorder() clears the relation's default ASC ordering before applying
+        // DESC — otherwise the ASC order wins and first() returns the OLDEST ping.
         $ping = $parcel->locationPings()
             ->withoutGlobalScopes()
-            ->latest('recorded_at')
+            ->reorder('recorded_at', 'desc')
             ->first();
 
+        // No 'channel' is exposed here: the realtime stream is now a PRIVATE,
+        // tenant-authorized channel (parcel.{id}). Anonymous public trackers use
+        // this rate-limited HTTP poll only — they must not receive a joinable
+        // channel name.
         return response()->json([
             'tracking' => true,
             'state'    => $parcel->state->value,
-            'channel'  => 'parcel.'.$parcel->tracking_code,
             'location' => $ping ? [
                 'lat'         => (float) $ping->lat,
                 'lng'         => (float) $ping->lng,
@@ -154,8 +160,11 @@ class RiderTrackingController extends Controller
 
     private function parcelForToken(string $token): Parcel
     {
+        // The token is presented as plaintext in the URL; only its sha256 hash
+        // is stored. A null hash (revoked on delivery / rotated on reassignment)
+        // never matches, so stale links 404.
         return Parcel::withoutGlobalScopes()
-            ->where('delivery_token', $token)
+            ->where('delivery_token_hash', hash('sha256', $token))
             ->firstOrFail();
     }
 }
