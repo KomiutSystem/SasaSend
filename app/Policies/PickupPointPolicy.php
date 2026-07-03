@@ -37,7 +37,7 @@ class PickupPointPolicy
      */
     public function viewAny(User $user): bool
     {
-        return $user->hasAnyRole(['provider-admin', 'agent']);
+        return $user->hasAnyRole(['provider-admin', 'manager', 'agent']);
     }
 
     /**
@@ -46,7 +46,7 @@ class PickupPointPolicy
      */
     public function view(User $user, PickupPoint $pickupPoint): bool
     {
-        if (! $user->hasAnyRole(['provider-admin', 'agent'])) {
+        if (! $user->hasAnyRole(['provider-admin', 'manager', 'agent'])) {
             return false;
         }
 
@@ -59,7 +59,7 @@ class PickupPointPolicy
      */
     public function create(User $user): bool
     {
-        return $user->hasRole('provider-admin');
+        return $user->hasAnyRole(['provider-admin', 'manager']);
     }
 
     /**
@@ -68,7 +68,7 @@ class PickupPointPolicy
      */
     public function update(User $user, PickupPoint $pickupPoint): bool
     {
-        if (! $user->hasRole('provider-admin')) {
+        if (! $user->hasAnyRole(['provider-admin', 'manager'])) {
             return false;
         }
 
@@ -81,7 +81,7 @@ class PickupPointPolicy
      */
     public function delete(User $user, PickupPoint $pickupPoint): bool
     {
-        if (! $user->hasRole('provider-admin')) {
+        if (! $user->hasAnyRole(['provider-admin', 'manager'])) {
             return false;
         }
 

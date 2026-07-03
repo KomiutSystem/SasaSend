@@ -16,6 +16,8 @@ use App\Models\User;
  * Role matrix:
  *   super-admin    — sees all; may do everything.
  *   provider-admin — full CRUD + all transitions for their provider's parcels.
+ *   manager        — full operational access for their provider (runs a branch
+ *                    day-to-day): create, view, update, all transitions.
  *   agent          — create, view, receive, handover, arrive, ready, dispatch.
  *   rider          — view, arrive, ready, dispatch (last-mile transitions).
  */
@@ -35,29 +37,29 @@ class ParcelPolicy
 
     public function viewAny(User $user): bool
     {
-        return $user->hasAnyRole(['provider-admin', 'agent', 'rider']);
+        return $user->hasAnyRole(['provider-admin', 'manager', 'agent', 'rider']);
     }
 
     public function view(User $user, Parcel $parcel): bool
     {
-        return $user->hasAnyRole(['provider-admin', 'agent', 'rider'])
+        return $user->hasAnyRole(['provider-admin', 'manager', 'agent', 'rider'])
             && $this->sameProvider($user, $parcel);
     }
 
     public function create(User $user): bool
     {
-        return $user->hasAnyRole(['provider-admin', 'agent']);
+        return $user->hasAnyRole(['provider-admin', 'manager', 'agent']);
     }
 
     public function update(User $user, Parcel $parcel): bool
     {
-        return $user->hasAnyRole(['provider-admin', 'agent'])
+        return $user->hasAnyRole(['provider-admin', 'manager', 'agent'])
             && $this->sameProvider($user, $parcel);
     }
 
     public function delete(User $user, Parcel $parcel): bool
     {
-        return $user->hasRole('provider-admin')
+        return $user->hasAnyRole(['provider-admin', 'manager'])
             && $this->sameProvider($user, $parcel);
     }
 
@@ -68,42 +70,42 @@ class ParcelPolicy
     /** receive: created → received_at_origin */
     public function receive(User $user, Parcel $parcel): bool
     {
-        return $user->hasAnyRole(['provider-admin', 'agent'])
+        return $user->hasAnyRole(['provider-admin', 'manager', 'agent'])
             && $this->sameProvider($user, $parcel);
     }
 
     /** handover: received_at_origin → in_transit */
     public function handover(User $user, Parcel $parcel): bool
     {
-        return $user->hasAnyRole(['provider-admin', 'agent'])
+        return $user->hasAnyRole(['provider-admin', 'manager', 'agent'])
             && $this->sameProvider($user, $parcel);
     }
 
     /** arrive: in_transit → arrived_at_destination */
     public function arrive(User $user, Parcel $parcel): bool
     {
-        return $user->hasAnyRole(['provider-admin', 'agent', 'rider'])
+        return $user->hasAnyRole(['provider-admin', 'manager', 'agent', 'rider'])
             && $this->sameProvider($user, $parcel);
     }
 
     /** ready: arrived_at_destination → ready_for_pickup */
     public function ready(User $user, Parcel $parcel): bool
     {
-        return $user->hasAnyRole(['provider-admin', 'agent'])
+        return $user->hasAnyRole(['provider-admin', 'manager', 'agent'])
             && $this->sameProvider($user, $parcel);
     }
 
     /** dispatch: arrived_at_destination → out_for_delivery */
     public function dispatch(User $user, Parcel $parcel): bool
     {
-        return $user->hasAnyRole(['provider-admin', 'agent', 'rider'])
+        return $user->hasAnyRole(['provider-admin', 'manager', 'agent', 'rider'])
             && $this->sameProvider($user, $parcel);
     }
 
     /** assignRider: assign a rider + issue a delivery token for live tracking */
     public function assignRider(User $user, Parcel $parcel): bool
     {
-        return $user->hasAnyRole(['provider-admin', 'agent'])
+        return $user->hasAnyRole(['provider-admin', 'manager', 'agent'])
             && $this->sameProvider($user, $parcel);
     }
 
