@@ -41,14 +41,11 @@ export function SiteNav() {
         </nav>
 
         <div className="hidden items-center gap-5 md:flex">
-          <Link href="/login" className="text-[15px] font-medium text-[#204945] hover:opacity-70">
-            Signin
-          </Link>
           <Link
-            href="/register"
+            href="/login"
             className="rounded-lg bg-[#6FCF97] px-5 py-2.5 text-[15px] font-semibold text-white transition-colors hover:bg-[#5bbf86]"
           >
-            Register
+            Sign in
           </Link>
         </div>
 
@@ -75,12 +72,9 @@ export function SiteNav() {
                 {l}
               </a>
             ))}
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              <Link href="/login" onClick={() => setOpen(false)} className="rounded-lg border border-[#E6E8EC] px-4 py-3 text-center text-[15px] font-semibold text-[#204945]">
-                Signin
-              </Link>
-              <Link href="/register" onClick={() => setOpen(false)} className="rounded-lg bg-[#6FCF97] px-4 py-3 text-center text-[15px] font-semibold text-white">
-                Register
+            <div className="mt-2">
+              <Link href="/login" onClick={() => setOpen(false)} className="block rounded-lg bg-[#6FCF97] px-4 py-3 text-center text-[15px] font-semibold text-white">
+                Sign in
               </Link>
             </div>
           </div>
