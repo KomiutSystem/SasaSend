@@ -34,6 +34,7 @@ export default function NewParcelPage() {
     recipient_phone: "",
     destination_address: "",
     declared_value: "",
+    delivery_fee: "",
   });
 
   const [status, setStatus] = useState<"idle" | "saving" | "done">("idle");
@@ -59,6 +60,8 @@ export default function NewParcelPage() {
         destination_pickup_point_id: deliveryType === "pickup" && destId ? Number(destId) : null,
         destination_address: deliveryType === "door" ? form.destination_address : null,
         declared_value: form.declared_value ? Number(form.declared_value) : 0,
+        // Backend stores money in minor units (KES ×100).
+        delivery_fee: form.delivery_fee ? Math.round(Number(form.delivery_fee) * 100) : 0,
       };
       const res = await api<{ data: { tracking_code: string } }>("/api/parcels", {
         method: "POST",
@@ -100,7 +103,7 @@ export default function NewParcelPage() {
               <Button
                 variant="outline"
                 onClick={() => {
-                  setForm({ sender_name: "", sender_phone: "", recipient_name: "", recipient_phone: "", destination_address: "", declared_value: "" });
+                  setForm({ sender_name: "", sender_phone: "", recipient_name: "", recipient_phone: "", destination_address: "", declared_value: "", delivery_fee: "" });
                   setOriginId("");
                   setDestId("");
                   setStatus("idle");
@@ -109,10 +112,10 @@ export default function NewParcelPage() {
                 Book another
               </Button>
               <Link
-                href="/dashboard/parcels"
+                href={`/dashboard/parcels/${tracking}`}
                 className={cn(buttonVariants(), "bg-[#6FCF97] text-white hover:bg-[#5bbf86]")}
               >
-                View parcels
+                Open parcel &amp; take payment
               </Link>
             </div>
           </CardContent>
@@ -205,16 +208,26 @@ export default function NewParcelPage() {
                 )}
               </FieldRow>
 
-              <FieldCol label="Declared value (KES) — optional">
-                <Input
-                  type="number"
-                  min={0}
-                  value={form.declared_value}
-                  onChange={set("declared_value")}
-                  placeholder="0"
-                  className="max-w-xs"
-                />
-              </FieldCol>
+              <FieldRow>
+                <FieldCol label="Delivery fee (KES)">
+                  <Input
+                    type="number"
+                    min={0}
+                    value={form.delivery_fee}
+                    onChange={set("delivery_fee")}
+                    placeholder="e.g. 150"
+                  />
+                </FieldCol>
+                <FieldCol label="Declared value (KES) — optional">
+                  <Input
+                    type="number"
+                    min={0}
+                    value={form.declared_value}
+                    onChange={set("declared_value")}
+                    placeholder="0"
+                  />
+                </FieldCol>
+              </FieldRow>
             </Section>
 
             <div className="flex items-center justify-end gap-3 border-t pt-6">

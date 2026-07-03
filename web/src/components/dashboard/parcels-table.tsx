@@ -16,10 +16,31 @@ export type Parcel = {
   recipient_phone?: string;
   delivery_type?: string;
   destination_address?: string | null;
+  delivery_fee?: number;
+  payment_status?: string;
   state?: string;
   state_label?: string;
   created_at?: string;
 };
+
+/** Compact paid/unpaid/pending chip for the roster. */
+function PaymentChip({ parcel }: { parcel: Parcel }) {
+  if (!parcel.delivery_fee) return <span className="text-xs text-muted-foreground">—</span>;
+
+  const status = parcel.payment_status ?? "unpaid";
+  const styles =
+    status === "paid"
+      ? "bg-[#E8F7EF] text-[#1f9d5b]"
+      : status === "pending"
+        ? "bg-amber-50 text-amber-700"
+        : "bg-red-50 text-red-600";
+
+  return (
+    <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${styles}`}>
+      {status === "paid" ? "Paid" : status === "pending" ? "Pending" : "Unpaid"}
+    </span>
+  );
+}
 
 export function ParcelsTable({ parcels }: { parcels: Parcel[] }) {
   if (!parcels.length) {
@@ -33,6 +54,7 @@ export function ParcelsTable({ parcels }: { parcels: Parcel[] }) {
           <TableHead>Recipient</TableHead>
           <TableHead className="hidden md:table-cell">Destination</TableHead>
           <TableHead>Status</TableHead>
+          <TableHead>Payment</TableHead>
           <TableHead className="hidden pr-6 text-right sm:table-cell">Created</TableHead>
         </TableRow>
       </TableHeader>
@@ -55,6 +77,9 @@ export function ParcelsTable({ parcels }: { parcels: Parcel[] }) {
             </TableCell>
             <TableCell>
               <StatusBadge state={p.state} label={p.state_label} />
+            </TableCell>
+            <TableCell>
+              <PaymentChip parcel={p} />
             </TableCell>
             <TableCell className="hidden pr-6 text-right text-muted-foreground sm:table-cell">
               {p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"}

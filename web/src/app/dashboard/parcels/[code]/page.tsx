@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Loader2, MessageSquareLock, ShieldCheck } from "lucide-react";
-import { ApiError, api, useApi } from "@/lib/api";
+import { ArrowLeft, Banknote, Loader2, MessageSquareLock, ShieldCheck, Smartphone } from "lucide-react";
+import { ApiError, api, payParcelStk, recordParcelPayment, useApi } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -19,6 +19,11 @@ type Parcel = {
   delivery_type?: string;
   destination_address?: string | null;
   declared_value?: number;
+  delivery_fee?: number;
+  payment_status?: string;
+  payment_method?: string | null;
+  payment_ref?: string | null;
+  paid_at?: string | null;
   state?: string;
   state_label?: string;
   created_at?: string;
@@ -115,6 +120,8 @@ export default function ParcelDetailPage() {
           <div className="grid gap-5 lg:grid-cols-3">
             {/* Details + timeline */}
             <div className="space-y-5 lg:col-span-2">
+              {state === "out_for_delivery" && <LiveLocation code={p.tracking_code} />}
+
               <Card className="gap-0 py-0 shadow-sm">
                 <CardHeader className="border-b p-5">
                   <CardTitle className="font-display text-base font-bold">Details</CardTitle>
@@ -166,6 +173,7 @@ export default function ParcelDetailPage() {
             </div>
 
             {/* Actions */}
+            <div className="space-y-5">
             <Card className="h-fit gap-0 py-0 shadow-sm">
               <CardHeader className="border-b p-5">
                 <CardTitle className="font-display text-base font-bold">Update status</CardTitle>
@@ -242,10 +250,173 @@ export default function ParcelDetailPage() {
                 )}
               </CardContent>
             </Card>
+
+            <PaymentCard parcel={p} onChanged={() => setReload((r) => r + 1)} />
+            </div>
           </div>
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * Delivery-fee payment: shows the fee + status and settles it one of three
+ * ways — an M-Pesa STK prompt (app-initiated), a till payment the customer
+ * already made (recorded with its M-Pesa code), or cash.
+ */
+function PaymentCard({ parcel, onChanged }: { parcel: Parcel; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [phone, setPhone] = useState(parcel.sender_phone || "");
+  const [tillRef, setTillRef] = useState("");
+  const [mode, setMode] = useState<"stk" | "till" | "cash" | null>(null);
+
+  const fee = parcel.delivery_fee ?? 0;
+  const status = parcel.payment_status ?? "unpaid";
+  const pending = status === "pending";
+
+  // While an STK prompt is out, poll for the callback result.
+  useEffect(() => {
+    if (!pending) return;
+    const id = setInterval(onChanged, 4000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending]);
+
+  function fail(e: unknown) {
+    setErr(
+      e instanceof ApiError && e.errors
+        ? Object.values(e.errors)[0]?.[0] || e.message
+        : e instanceof Error
+          ? e.message
+          : "Payment action failed"
+    );
+  }
+
+  async function sendStk() {
+    setBusy(true);
+    setErr(null);
+    try {
+      await payParcelStk(parcel.tracking_code, { phone });
+      setMode(null);
+      onChanged();
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function record(method: "till" | "cash") {
+    setBusy(true);
+    setErr(null);
+    try {
+      await recordParcelPayment(parcel.tracking_code, {
+        method,
+        ref: method === "till" ? tillRef.trim() : undefined,
+      });
+      setMode(null);
+      onChanged();
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card className="h-fit gap-0 py-0 shadow-sm">
+      <CardHeader className="flex-row items-center justify-between border-b p-5">
+        <CardTitle className="font-display text-base font-bold">Payment</CardTitle>
+        <span className="text-sm font-semibold text-foreground">
+          {fee > 0 ? `KES ${(fee / 100).toLocaleString()}` : "No fee"}
+        </span>
+      </CardHeader>
+      <CardContent className="space-y-3 p-5">
+        {status === "paid" ? (
+          <div className="rounded-lg bg-[#E8F7EF] px-4 py-3 text-sm font-medium text-[#1f9d5b]">
+            <span className="flex items-center gap-2">
+              <ShieldCheck className="size-4" />
+              Paid via {parcel.payment_method === "stk" ? "M-Pesa (STK)" : parcel.payment_method === "till" ? "M-Pesa till" : "cash"}
+            </span>
+            {parcel.payment_ref && (
+              <span className="mt-1 block font-mono text-xs">{parcel.payment_ref}</span>
+            )}
+          </div>
+        ) : pending ? (
+          <div className="flex items-center gap-2 rounded-lg bg-amber-50 px-4 py-3 text-sm font-medium text-amber-700">
+            <Loader2 className="size-4 animate-spin" />
+            M-Pesa prompt sent — waiting for the payer to enter their PIN…
+          </div>
+        ) : fee <= 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No delivery fee set for this parcel.
+          </p>
+        ) : (
+          <>
+            {err && <ErrorBox message={err} />}
+
+            {mode === "stk" ? (
+              <div className="space-y-2 rounded-xl border border-border bg-muted/40 p-4">
+                <p className="text-xs text-muted-foreground">
+                  An M-Pesa prompt will pop on this phone for KES {(fee / 100).toLocaleString()}.
+                </p>
+                <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="07XXXXXXXX" />
+                <div className="flex gap-2">
+                  <Button size="sm" disabled={busy || !phone.trim()} onClick={sendStk} className="flex-1 bg-[#6FCF97] text-white hover:bg-[#5bbf86]">
+                    {busy && <Loader2 className="size-4 animate-spin" />}
+                    Send prompt
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setMode(null)}>Cancel</Button>
+                </div>
+              </div>
+            ) : mode === "till" ? (
+              <div className="space-y-2 rounded-xl border border-border bg-muted/40 p-4">
+                <p className="text-xs text-muted-foreground">
+                  Customer already paid the branch till? Enter the M-Pesa code from their confirmation SMS.
+                </p>
+                <Input value={tillRef} onChange={(e) => setTillRef(e.target.value.toUpperCase())} placeholder="e.g. TGH7SK61SV" className="font-mono" />
+                <div className="flex gap-2">
+                  <Button size="sm" disabled={busy || tillRef.trim().length < 8} onClick={() => record("till")} className="flex-1 bg-[#6FCF97] text-white hover:bg-[#5bbf86]">
+                    {busy && <Loader2 className="size-4 animate-spin" />}
+                    Record till payment
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setMode(null)}>Cancel</Button>
+                </div>
+              </div>
+            ) : mode === "cash" ? (
+              <div className="space-y-2 rounded-xl border border-border bg-muted/40 p-4">
+                <p className="text-xs text-muted-foreground">
+                  Confirm KES {(fee / 100).toLocaleString()} received in cash.
+                </p>
+                <div className="flex gap-2">
+                  <Button size="sm" disabled={busy} onClick={() => record("cash")} className="flex-1 bg-[#204945] text-white hover:bg-[#1a3a36]">
+                    {busy && <Loader2 className="size-4 animate-spin" />}
+                    Confirm cash received
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setMode(null)}>Cancel</Button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <Button onClick={() => { setErr(null); setMode("stk"); }} className="w-full bg-[#6FCF97] text-white hover:bg-[#5bbf86]">
+                  <Smartphone className="size-4" />
+                  Send M-Pesa prompt
+                </Button>
+                <Button variant="outline" onClick={() => { setErr(null); setMode("till"); }} className="w-full">
+                  Record till payment
+                </Button>
+                <Button variant="outline" onClick={() => { setErr(null); setMode("cash"); }} className="w-full">
+                  <Banknote className="size-4" />
+                  Record cash
+                </Button>
+              </>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -256,5 +427,95 @@ function Detail({ label, value, sub }: { label: string; value: string; sub?: str
       <p className="mt-1 font-medium text-foreground">{value}</p>
       {sub && <p className="text-sm text-muted-foreground">{sub}</p>}
     </div>
+  );
+}
+
+function timeAgo(iso: string): string {
+  const secs = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (secs < 60) return `${secs}s ago`;
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return `${mins}m ago`;
+  return `${Math.round(mins / 60)}h ago`;
+}
+
+type Loc = { lat: number; lng: number; recorded_at: string };
+
+/** Live rider location for an out-for-delivery parcel — polls the public
+ *  tracking endpoint every few seconds and renders the latest GPS fix on a map. */
+function LiveLocation({ code }: { code: string }) {
+  const [loc, setLoc] = useState<Loc | null>(null);
+  const [tracking, setTracking] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    async function poll() {
+      try {
+        const d = await api<{ tracking: boolean; location: Loc | null }>(
+          `/api/track/${code}/location`,
+        );
+        if (!active) return;
+        setTracking(d.tracking);
+        setLoc(d.location);
+      } catch {
+        /* transient — keep last fix */
+      }
+    }
+    poll();
+    const id = setInterval(poll, 5000);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, [code]);
+
+  if (tracking === false) return null;
+
+  const bbox = loc
+    ? `${loc.lng - 0.012},${loc.lat - 0.009},${loc.lng + 0.012},${loc.lat + 0.009}`
+    : "";
+  const mapSrc = loc
+    ? `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${loc.lat},${loc.lng}`
+    : "";
+
+  return (
+    <Card className="gap-0 overflow-hidden py-0 shadow-sm">
+      <CardHeader className="flex-row items-center justify-between border-b p-5">
+        <CardTitle className="flex items-center gap-2 font-display text-base font-bold">
+          <span className="relative flex size-2.5">
+            <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#6FCF97] opacity-75" />
+            <span className="relative inline-flex size-2.5 rounded-full bg-[#3CBD96]" />
+          </span>
+          Live location
+        </CardTitle>
+        {loc && (
+          <span className="text-xs text-muted-foreground">updated {timeAgo(loc.recorded_at)}</span>
+        )}
+      </CardHeader>
+      <CardContent className="p-0">
+        {loc ? (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <iframe title="Live rider location" src={mapSrc} className="h-72 w-full border-0" />
+            <div className="flex items-center justify-between p-4 text-xs text-muted-foreground">
+              <span>
+                Rider GPS · {loc.lat.toFixed(5)}, {loc.lng.toFixed(5)}
+              </span>
+              <a
+                className="font-medium text-[#3CBD96] hover:underline"
+                href={`https://www.openstreetmap.org/?mlat=${loc.lat}&mlon=${loc.lng}#map=15/${loc.lat}/${loc.lng}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open full map
+              </a>
+            </div>
+          </>
+        ) : (
+          <p className="p-5 text-sm text-muted-foreground">
+            Waiting for the rider&apos;s first GPS ping…
+          </p>
+        )}
+      </CardContent>
+    </Card>
   );
 }
