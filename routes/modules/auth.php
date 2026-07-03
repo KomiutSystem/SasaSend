@@ -16,7 +16,9 @@ use Illuminate\Support\Facades\Route;
 */
 
 // Public: login does not require an existing token.
-Route::post('/auth/login', [AuthController::class, 'login']);
+// Throttled per (email, IP) to slow password brute-forcing.
+Route::post('/auth/login', [AuthController::class, 'login'])
+    ->middleware('throttle:login');
 
 // Authenticated: logout and profile.
 Route::middleware(['auth:sanctum'])->group(function () {

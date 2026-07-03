@@ -10,8 +10,12 @@ return new class extends Migration
     {
         Schema::table('users', function (Blueprint $table) {
             // Null for platform super-admins; set for all tenant users.
+            // Cascade on delete (consistent with all other tenant tables, e.g.
+            // parcels): deleting a provider removes its users rather than
+            // orphaning them with a null provider_id, which would otherwise
+            // turn a former tenant user into an unscoped cross-tenant account.
             $table->foreignId('provider_id')->nullable()->after('id')
-                ->constrained('providers')->nullOnDelete();
+                ->constrained('providers')->cascadeOnDelete();
             $table->index('provider_id');
         });
     }

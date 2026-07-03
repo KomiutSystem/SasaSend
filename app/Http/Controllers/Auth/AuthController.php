@@ -33,6 +33,14 @@ class AuthController extends Controller
             ], 401);
         }
 
+        // Suspended staff (fired/off-boarded) are locked out immediately,
+        // even with valid credentials.
+        if ($user->isSuspended()) {
+            return response()->json([
+                'message' => 'This account has been suspended. Contact your administrator.',
+            ], 403);
+        }
+
         $token = $user->createToken('api')->plainTextToken;
 
         return response()->json([
