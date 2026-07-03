@@ -41,9 +41,19 @@ class ProviderController extends Controller
         $this->authorize('create', Provider::class);
 
         $result = DB::transaction(function () use ($request): array {
-            $provider = Provider::create($request->safe()->except([
+            $data = $request->safe()->except([
                 'admin_name', 'admin_email', 'admin_password',
-            ]));
+            ]);
+
+            // White-label conveniences for manual onboarding from the console:
+            // slug defaults to the subdomain; display_name to the legal name.
+            $data['slug'] ??= $data['subdomain'] ?? null;
+            $data['display_name'] ??= $data['name'];
+
+            // Every provider we onboard is a live, active customer (no trial).
+            $data['status'] ??= Provider::STATUS_ACTIVE;
+
+            $provider = Provider::create($data);
 
             $admin = User::create([
                 'name'        => $request->admin_name,

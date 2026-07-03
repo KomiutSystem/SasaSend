@@ -20,6 +20,8 @@ class SubscriptionPlanFactory extends Factory
             'currency' => 'KES',
             'parcel_quota' => fake()->numberBetween(100, 10000),
             'overage_unit_price' => fake()->numberBetween(1000, 10000),  // minor units
+            'trial_days' => 14,
+            'is_public' => true,
         ];
     }
 }
