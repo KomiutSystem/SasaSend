@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nicco Movers — powered by SasaSend</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  /* ---- Nicco Movers theme tokens — sampled from the fleet livery ---- */
+  :root{
+    --primary:#D71632; --primary-dark:#B01228;
+    --secondary:#4E6EA1; --secondary-dark:#34507E;
+    --ink:#0B1220; --muted:#64748B;
+    --surface:#FFFFFF; --surface-muted:#ECF5FC; --line:#E2E8F0;
+    --success:#16A34A; --warning:#F59E0B; --danger:#DC2626;
+    --radius:14px; --shadow:0 10px 30px rgba(11,18,32,.08);
+    --font:"Inter",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:var(--font);color:var(--ink);background:var(--surface-muted);line-height:1.5}
+  a{color:var(--secondary-dark)}
+  .wrap{max-width:1080px;margin-inline:auto;padding:0 20px}
+
+  /* ---- Top bar ---- */
+  .topbar{background:var(--primary);color:#fff}
+  .topbar .bar{display:flex;align-items:center;justify-content:space-between;height:64px}
+  .brand{display:flex;align-items:center;gap:12px;font-weight:800;letter-spacing:.04em}
+  .brand .mark{width:38px;height:38px;border-radius:11px;background:#fff;display:grid;place-items:center;box-shadow:0 4px 12px rgba(0,0,0,.18)}
+  .brand .name{font-size:1.05rem}
+  .brand .name small{display:block;font-weight:500;font-size:.62rem;letter-spacing:.18em;opacity:.85}
+  .topnav{display:flex;gap:26px;align-items:center;font-size:.9rem;font-weight:500}
+  .topnav a{color:#fff;opacity:.92}
+  .accent-rule{height:4px;background:var(--secondary)}
+
+  /* ---- Buttons ---- */
+  .btn{display:inline-flex;align-items:center;gap:9px;font-family:inherit;font-weight:600;font-size:.95rem;
+       padding:.78rem 1.25rem;border-radius:12px;border:1.5px solid transparent;cursor:pointer;transition:.15s}
+  .btn-primary{background:var(--primary);color:#fff}
+  .btn-primary:hover{background:var(--primary-dark)}
+  .btn-secondary{background:#fff;color:var(--secondary-dark);border-color:var(--secondary)}
+  .btn-secondary:hover{background:#E9EEF5}
+  .btn-ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+
+  /* ---- Hero ---- */
+  .hero{display:grid;grid-template-columns:1.05fr .95fr;gap:40px;align-items:center;padding:60px 0}
+  .eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:.74rem;font-weight:700;letter-spacing:.12em;
+           text-transform:uppercase;color:var(--primary);background:#FBE2E5;padding:.35rem .7rem;border-radius:999px}
+  .hero h1{font-size:2.7rem;line-height:1.08;margin:.7rem 0 .6rem;font-weight:800;letter-spacing:-.02em}
+  .hero h1 .u{color:var(--secondary-dark)}
+  .hero p{color:var(--muted);font-size:1.08rem;max-width:46ch;margin:0 0 1.6rem}
+  .cta{display:flex;gap:12px;flex-wrap:wrap}
+  .trust{display:flex;gap:22px;margin-top:1.8rem;color:var(--muted);font-size:.85rem;flex-wrap:wrap}
+  .trust b{color:var(--ink)}
+
+  /* ---- Cards ---- */
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+  .track-card{padding:22px}
+  .track-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+  .track-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:700;font-size:1.05rem}
+  .pill{font-size:.74rem;font-weight:700;padding:.3rem .65rem;border-radius:999px}
+  .pill-transit{background:#E3EAF3;color:var(--secondary-dark)}
+  .map{height:140px;border-radius:11px;margin:16px 0;position:relative;overflow:hidden;
+       background:linear-gradient(135deg,#ECF5FC,#FBE2E5);border:1px solid var(--line)}
+  .map .road{position:absolute;left:8%;right:8%;top:55%;height:4px;background:repeating-linear-gradient(90deg,var(--secondary) 0 14px,transparent 14px 26px);opacity:.7}
+  .map .dot{position:absolute;top:calc(55% - 7px);left:62%;width:18px;height:18px;border-radius:50%;background:var(--primary);border:3px solid #fff;box-shadow:0 3px 8px rgba(215,22,50,.5)}
+  .map .lbl{position:absolute;bottom:10px;left:12px;font-size:.72rem;font-weight:600;color:var(--secondary-dark);background:rgba(255,255,255,.85);padding:.15rem .5rem;border-radius:7px}
+
+  /* ---- Timeline ---- */
+  .timeline{display:flex;flex-direction:column;gap:0;margin-top:6px}
+  .step{display:flex;gap:12px;align-items:flex-start;padding:7px 0;position:relative}
+  .step .node{width:18px;height:18px;border-radius:50%;flex:none;margin-top:2px;background:#fff;border:2px solid var(--line);z-index:1}
+  .step.done .node{background:var(--success);border-color:var(--success)}
+  .step.active .node{background:var(--secondary);border-color:var(--secondary);box-shadow:0 0 0 4px #DCE5F1}
+  .step:not(:last-child)::after{content:"";position:absolute;left:8px;top:20px;bottom:-7px;width:2px;background:var(--line)}
+  .step.done::after{background:var(--success)}
+  .step .t{font-weight:600;font-size:.92rem}
+  .step .s{color:var(--muted);font-size:.78rem}
+  .step.active .t{color:var(--secondary-dark)}
+
+  /* ---- Section ---- */
+  section{padding:30px 0}
+  .sec-title{font-size:.78rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0 0 16px}
+
+  /* ---- How it works ---- */
+  .hiw{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .step3{padding:24px}
+  .step3 .ic{width:40px;height:40px;border-radius:11px;display:grid;place-items:center;font-weight:800;color:#fff;margin-bottom:14px}
+  .ic-red{background:var(--primary)} .ic-blue{background:var(--secondary)} .ic-green{background:var(--success)}
+  .step3 h3{margin:0 0 6px;font-size:1.05rem}
+  .step3 p{margin:0;color:var(--muted);font-size:.92rem}
+
+  /* ---- Footer ---- */
+  footer{background:var(--secondary-dark);color:#fff;margin-top:46px}
+  .foot-grid{display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr;gap:30px;padding:48px 0 30px}
+  .foot-brand .fname{font-weight:800;letter-spacing:.05em;font-size:1.05rem}
+  .foot-brand p{opacity:.82;font-size:.88rem;max-width:34ch;margin:.7rem 0 1rem}
+  .socials{display:flex;gap:10px}
+  .socials a{width:34px;height:34px;border-radius:9px;background:rgba(255,255,255,.12);display:grid;place-items:center;color:#fff}
+  .socials a:hover{background:rgba(255,255,255,.22)}
+  .foot-col h4{font-size:.74rem;letter-spacing:.12em;text-transform:uppercase;opacity:.65;margin:0 0 12px}
+  .foot-col a{display:block;color:#fff;opacity:.85;font-size:.9rem;padding:5px 0;text-decoration:none}
+  .foot-col a:hover{opacity:1}
+  .foot-bottom{border-top:1px solid rgba(255,255,255,.16);padding:18px 0;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:.82rem;opacity:.85}
+
+  @media(max-width:860px){.hero{grid-template-columns:1fr;padding:36px 0}.hiw{grid-template-columns:1fr}.foot-grid{grid-template-columns:1fr 1fr}.topnav .links{display:none}}
+</style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<header class="topbar">
+  <div class="wrap bar">
+    <div class="brand">
+      <span class="mark" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 22 22" fill="none">
+          <path d="M3 17V5l8 7 8-7v12" stroke="#D71632" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M3.5 19.5h15" stroke="#4E6EA1" stroke-width="2.6" stroke-linecap="round"/>
+        </svg>
+      </span>
+      <span class="name" id="brandName">NICCO MOVERS<small>GITHURAI 45 · THIKA ROAD</small></span>
+    </div>
+    <nav class="topnav">
+      <span class="links"><a href="#">Track</a> &nbsp;&nbsp; <a href="#">For SACCOs</a> &nbsp;&nbsp; <a href="#">Support</a></span>
+      <a href="http://localhost:3001/nicco/login" class="btn btn-secondary" style="padding:.5rem .9rem">Provider login</a>
+    </nav>
+  </div>
+</header>
+<div class="accent-rule"></div>
+
+<!-- HERO + LIVE TRACKING -->
+<div class="wrap">
+  <div class="hero">
+    <div>
+      <span class="eyebrow">● Githurai 45 · Thika Road · Ruiru · Juja</span>
+      <h1>Send & track parcels along <span class="u">every Nicco route.</span></h1>
+      <p>Drop a parcel at any Nicco stage, get a tracking code by SMS, and follow it
+         in real time until it's safely handed over — confirmed by a one-time code.</p>
+      <div class="cta">
+        <button class="btn btn-primary">Track a parcel →</button>
+        <button class="btn btn-secondary">Send a parcel</button>
+      </div>
+      <div class="trust">
+        <span><b>30+</b> buses on the road</span>
+        <span><b>Recipient-confirmed</b> handover</span>
+        <span><b>Live GPS</b> last-mile</span>
+      </div>
+    </div>
+
+    <!-- Public tracking card -->
+    <div class="card track-card">
+      <div class="track-head">
+        <div>
+          <div style="font-size:.74rem;color:var(--muted);font-weight:600">TRACKING CODE</div>
+          <div class="track-code">SS-9KQ4T2BX</div>
+        </div>
+        <span class="pill pill-transit">OUT FOR DELIVERY</span>
+      </div>
+      <div class="map">
+        <div class="road"></div><div class="dot"></div>
+        <span class="lbl">Rider near Ruiru Bypass · ETA 24 min</span>
+      </div>
+      <div class="timeline">
+        <div class="step done"><span class="node"></span><div><div class="t">Parcel created</div><div class="s">Githurai 45 Terminus · 09:12</div></div></div>
+        <div class="step done"><span class="node"></span><div><div class="t">Received at origin</div><div class="s">Agent: Wanjiru · 09:20</div></div></div>
+        <div class="step done"><span class="node"></span><div><div class="t">In transit</div><div class="s">Thika Road · 10:05</div></div></div>
+        <div class="step active"><span class="node"></span><div><div class="t">Out for delivery</div><div class="s">Rider streaming live location</div></div></div>
+        <div class="step"><span class="node"></span><div><div class="t">Delivered</div><div class="s">Confirmed with recipient's OTP</div></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- HOW IT WORKS (customer-facing) -->
+<div class="wrap">
+  <section>
+    <p class="sec-title">How it works</p>
+    <div class="hiw">
+      <div class="card step3"><div class="ic ic-red">1</div><h3>Drop your parcel</h3><p>Bring it to any Nicco stage or pickup point along the route. We log it and you get a tracking code by SMS.</p></div>
+      <div class="card step3"><div class="ic ic-blue">2</div><h3>Track it in real time</h3><p>Sender and recipient both get the tracking code — follow the parcel live, all the way to the door.</p></div>
+      <div class="card step3"><div class="ic ic-green">3</div><h3>Confirm with a code</h3><p>On arrival the recipient shares a one-time code to confirm safe handover. No code, no delivery.</p></div>
+    </div>
+  </section>
+
+</div>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <div class="fname">NICCO MOVERS</div>
+        <p>Fast, tracked parcel delivery across the Githurai 45 &amp; Thika Road corridor — Ruiru, Juja and Thika.</p>
+        <div class="socials">
+          <a href="https://www.tiktok.com/@Nicco_movers" aria-label="TikTok" title="TikTok"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M16.5 3c.3 2.1 1.5 3.6 3.5 4v2.4c-1.3.1-2.5-.3-3.5-.9v6.3c0 3.3-2.5 5.7-5.6 5.7-3 0-5.4-2.3-5.4-5.2 0-3 2.4-5.3 5.4-5.3.3 0 .6 0 .9.1v2.6c-.3-.1-.6-.2-.9-.2-1.5 0-2.7 1.2-2.7 2.7 0 1.5 1.2 2.7 2.7 2.7 1.6 0 2.8-1.2 2.8-3V3h2.3z"/></svg></a>
+          <a href="https://www.instagram.com/Nicco_movers" aria-label="Instagram" title="Instagram"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1.1" fill="currentColor" stroke="none"/></svg></a>
+          <a href="https://x.com/Nicco_movers" aria-label="X" title="X"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24h-6.66l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231 5.45-6.231zm-1.161 17.52h1.833L7.084 4.126H5.117l11.966 15.644z"/></svg></a>
+        </div>
+      </div>
+      <div class="foot-col">
+        <h4>Company</h4>
+        <a href="#">About us</a>
+        <a href="#">Our routes</a>
+        <a href="#">Pickup points</a>
+        <a href="mailto:niccomovers@gmail.com">Contact</a>
+      </div>
+      <div class="foot-col">
+        <h4>Services</h4>
+        <a href="#">Track a parcel</a>
+        <a href="#">Send a parcel</a>
+        <a href="#">For businesses</a>
+        <a href="#">Help centre</a>
+      </div>
+      <div class="foot-col">
+        <h4>Legal</h4>
+        <a href="/nicco-movers-privacy.html">Privacy policy</a>
+        <a href="/nicco-movers-terms.html">Terms of service</a>
+      </div>
+    </div>
+    <div class="foot-bottom">
+      <span>© 2026 Nicco Movers Ltd. All rights reserved.</span>
+      <span>Githurai 45, Thika Road, Nairobi &nbsp;·&nbsp; 0114 887501 &nbsp;·&nbsp; niccomovers@gmail.com</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+  // When served from the running API (same origin), pull Nicco's LIVE brand from
+  // the database via the public tenant-config endpoint and apply it — proving the
+  // white-label loop end to end. Falls back silently to the baked-in theme when
+  // opened as a local file.
+  (async () => {
+    try {
+      const res = await fetch('/api/tenant/config?tenant=nicco', {headers: {'Accept': 'application/json'}});
+      if (!res.ok) return;
+      const { data } = await res.json();
+      const c = (data && data.theme && data.theme.colors) || {};
+      const root = document.documentElement.style;
+      const map = {primary:'--primary', primaryDark:'--primary-dark', secondary:'--secondary',
+                   secondaryDark:'--secondary-dark', surfaceMuted:'--surface-muted'};
+      for (const [k, v] of Object.entries(map)) if (c[k]) root.setProperty(v, c[k]);
+      if (data && data.display_name) {
+        document.getElementById('brandName').childNodes[0].nodeValue = data.display_name.toUpperCase();
+      }
+      console.log('Applied live brand from /api/tenant/config:', data && data.display_name);
+    } catch (e) { /* offline / file:// — keep baked-in theme */ }
+  })();
+</script>
+
+</body>
+</html>

@@ -1,5 +1,6 @@
-// Placeholder partner wordmarks — local African brands. Swap for real logos later.
-const PARTNERS = ["M-PESA", "Jumia", "Twiga", "Copia", "Kilimall", "Naivas"];
+// Customer wordmarks. "Nicco Movers" is a live SasaSend client; the rest are
+// placeholder local African brands — swap for real client logos as they sign on.
+const PARTNERS = ["Nicco Movers", "M-PESA", "Jumia", "Twiga", "Copia", "Kilimall"];
 
 export function LogoStrip() {
   return (
