@@ -1,0 +1,216 @@
+<?php
+
+use App\Models\Branch;
+use App\Models\Parcel;
+use App\Models\Payment;
+use App\Models\PickupPoint;
+use App\Models\Provider;
+use App\Models\SubscriptionPlan;
+use App\Models\Till;
+use App\Models\User;
+use App\Support\CurrentProvider;
+use Database\Seeders\RoleSeeder;
+use Illuminate\Support\Facades\Http;
+
+uses(\Illuminate\Foundation\Testing\RefreshDatabase::class);
+
+/**
+ * Parcel delivery-fee payments: STK push (settled by the Daraja callback),
+ * staff-recorded till payments, and cash. See ParcelPaymentController.
+ */
+
+function makeParcelPaymentWorld(): array
+{
+    $plan = SubscriptionPlan::factory()->create(['currency' => 'KES']);
+    $provider = Provider::factory()->create([
+        'subscription_plan_id' => $plan->id,
+        'currency'             => 'KES',
+        'status'               => Provider::STATUS_ACTIVE,
+    ]);
+
+    $user = User::factory()->create(['provider_id' => $provider->id]);
+    $user->assignRole('provider-admin');
+
+    app(CurrentProvider::class)->set($provider->id);
+
+    $branch = Branch::factory()->create(['provider_id' => $provider->id]);
+    $till = Till::factory()->create([
+        'provider_id' => $provider->id,
+        'branch_id'   => $branch->id,
+        'till_number' => '7677937',
+        'status'      => Till::STATUS_ACTIVE,
+    ]);
+
+    $destination = PickupPoint::create([
+        'provider_id' => $provider->id,
+        'name'        => 'Githurai 45 Terminus',
+        'country'     => 'KE',
+        'town'        => 'Githurai',
+        'address'     => 'Thika Road',
+        'status'      => 'active',
+    ]);
+
+    $parcel = Parcel::create([
+        'provider_id'                 => $provider->id,
+        'sender_name'                 => 'Amina Njeri',
+        'sender_phone'                => '+254712345678',
+        'recipient_name'              => 'Brian Otieno',
+        'recipient_phone'             => '+254798765432',
+        'delivery_type'               => 'pickup',
+        'destination_pickup_point_id' => $destination->id,
+        'delivery_fee'                => 15000, // KES 150
+    ]);
+
+    return compact('provider', 'user', 'parcel', 'till');
+}
+
+beforeEach(function () {
+    $this->seed(RoleSeeder::class);
+});
+
+// ---------------------------------------------------------------------------
+// STK push
+// ---------------------------------------------------------------------------
+
+test('staff can send an STK prompt for the delivery fee; parcel goes pending', function () {
+    ['user' => $user, 'parcel' => $parcel, 'till' => $till] = makeParcelPaymentWorld();
+    fakeDarajaAccepted('ws_CO_PARCEL_1');
+
+    $this->actingAs($user, 'sanctum')
+        ->postJson("/api/parcels/{$parcel->tracking_code}/pay/stk")
+        ->assertStatus(202)
+        ->assertJsonPath('payment_status', 'pending');
+
+    $payment = Payment::withoutGlobalScopes()->where('parcel_id', $parcel->id)->first();
+    expect($payment)->not->toBeNull();
+    expect($payment->amount)->toBe(15000);
+    expect($payment->status)->toBe(Payment::STATUS_PENDING);
+    expect($payment->gateway_ref)->toBe('ws_CO_PARCEL_1');
+    expect($parcel->fresh()->payment_status)->toBe(Parcel::PAYMENT_PENDING);
+
+    // The push must be Buy-Goods style: PartyB = the branch TILL number.
+    Http::assertSent(function ($request) use ($till) {
+        return str_contains($request->url(), 'stkpush')
+            && $request['PartyB'] === $till->till_number;
+    });
+});
+
+test('the Daraja success callback settles the parcel and logs a payment event', function () {
+    ['user' => $user, 'parcel' => $parcel] = makeParcelPaymentWorld();
+    fakeDarajaAccepted('ws_CO_PARCEL_OK');
+
+    $this->actingAs($user, 'sanctum')
+        ->postJson("/api/parcels/{$parcel->tracking_code}/pay/stk")
+        ->assertStatus(202);
+
+    // Daraja posts the outcome (public route, fresh unauthenticated context).
+    $this->postJson('/api/payments/callback', stkCallback('ws_CO_PARCEL_OK', 0, [
+        'MpesaReceiptNumber' => 'TGH7SK61SV',
+        'Amount'             => 150,
+    ]))->assertOk();
+
+    $parcel = $parcel->fresh();
+    expect($parcel->payment_status)->toBe(Parcel::PAYMENT_PAID);
+    expect($parcel->payment_method)->toBe('stk');
+    expect($parcel->payment_ref)->toBe('TGH7SK61SV');
+    expect($parcel->paid_at)->not->toBeNull();
+    expect($parcel->trackingEvents()->where('type', 'payment')->exists())->toBeTrue();
+});
+
+test('a failed/cancelled callback fails the payment and returns the parcel to unpaid', function () {
+    ['user' => $user, 'parcel' => $parcel] = makeParcelPaymentWorld();
+    fakeDarajaAccepted('ws_CO_PARCEL_NO');
+
+    $this->actingAs($user, 'sanctum')
+        ->postJson("/api/parcels/{$parcel->tracking_code}/pay/stk")
+        ->assertStatus(202);
+
+    $this->postJson('/api/payments/callback', stkCallback('ws_CO_PARCEL_NO', 1032))->assertOk();
+
+    expect(Payment::withoutGlobalScopes()->where('parcel_id', $parcel->id)->first()->status)
+        ->toBe(Payment::STATUS_FAILED);
+    // Back to unpaid so staff can retry via STK, till or cash.
+    expect($parcel->fresh()->payment_status)->toBe(Parcel::PAYMENT_UNPAID);
+});
+
+test('STK is refused when the parcel has no delivery fee', function () {
+    ['user' => $user, 'parcel' => $parcel] = makeParcelPaymentWorld();
+    $parcel->forceFill(['delivery_fee' => 0])->save();
+
+    $this->actingAs($user, 'sanctum')
+        ->postJson("/api/parcels/{$parcel->tracking_code}/pay/stk")
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('delivery_fee');
+});
+
+test('STK is refused when already paid', function () {
+    ['user' => $user, 'parcel' => $parcel] = makeParcelPaymentWorld();
+    $parcel->markFeePaid('cash');
+
+    $this->actingAs($user, 'sanctum')
+        ->postJson("/api/parcels/{$parcel->tracking_code}/pay/stk")
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('payment');
+});
+
+// ---------------------------------------------------------------------------
+// Manual settlement (till / cash)
+// ---------------------------------------------------------------------------
+
+test('staff record a till payment with the M-Pesa code; parcel is paid', function () {
+    ['user' => $user, 'parcel' => $parcel] = makeParcelPaymentWorld();
+
+    $this->actingAs($user, 'sanctum')
+        ->postJson("/api/parcels/{$parcel->tracking_code}/pay/record", [
+            'method' => 'till',
+            'ref'    => 'TGH1AB23CD',
+        ])
+        ->assertOk()
+        ->assertJsonPath('payment_status', 'paid');
+
+    $parcel = $parcel->fresh();
+    expect($parcel->payment_method)->toBe('till');
+    expect($parcel->payment_ref)->toBe('TGH1AB23CD');
+});
+
+test('a till payment requires the M-Pesa transaction code', function () {
+    ['user' => $user, 'parcel' => $parcel] = makeParcelPaymentWorld();
+
+    $this->actingAs($user, 'sanctum')
+        ->postJson("/api/parcels/{$parcel->tracking_code}/pay/record", ['method' => 'till'])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('ref');
+});
+
+test('staff record a cash payment without a reference', function () {
+    ['user' => $user, 'parcel' => $parcel] = makeParcelPaymentWorld();
+
+    $this->actingAs($user, 'sanctum')
+        ->postJson("/api/parcels/{$parcel->tracking_code}/pay/record", ['method' => 'cash'])
+        ->assertOk();
+
+    expect($parcel->fresh()->payment_method)->toBe('cash');
+});
+
+test('recording a payment twice is rejected', function () {
+    ['user' => $user, 'parcel' => $parcel] = makeParcelPaymentWorld();
+
+    $this->actingAs($user, 'sanctum')
+        ->postJson("/api/parcels/{$parcel->tracking_code}/pay/record", ['method' => 'cash'])
+        ->assertOk();
+
+    $this->actingAs($user, 'sanctum')
+        ->postJson("/api/parcels/{$parcel->tracking_code}/pay/record", ['method' => 'cash'])
+        ->assertStatus(422);
+});
+
+test('a rider can record a cash payment (door-delivery COD)', function () {
+    ['provider' => $provider, 'parcel' => $parcel] = makeParcelPaymentWorld();
+
+    $rider = User::factory()->create(['provider_id' => $provider->id]);
+    $rider->assignRole('rider');
+
+    $this->actingAs($rider, 'sanctum')
+        ->postJson("/api/parcels/{$parcel->tracking_code}/pay/record", ['method' => 'cash'])
+        ->assertOk();
+});
