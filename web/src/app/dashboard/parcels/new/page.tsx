@@ -41,6 +41,9 @@ export default function NewParcelPage() {
   const [error, setError] = useState<string | null>(null);
   const [tracking, setTracking] = useState<string>("");
   const [recipientPhone, setRecipientPhone] = useState<string>("");
+  // A fee-bearing parcel is announced to the customers only once the delivery
+  // fee is paid, so the "SMS sent" confirmation must not claim otherwise.
+  const [awaitingPayment, setAwaitingPayment] = useState(false);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -50,6 +53,9 @@ export default function NewParcelPage() {
     setError(null);
     setStatus("saving");
     try {
+      // Backend stores money in minor units (KES ×100). A fee of at least
+      // KES 1 is collectable — that's what defers the SMS until payment.
+      const feeMinor = form.delivery_fee ? Math.round(Number(form.delivery_fee) * 100) : 0;
       const payload: Record<string, unknown> = {
         sender_name: form.sender_name,
         sender_phone: form.sender_phone,
@@ -60,8 +66,7 @@ export default function NewParcelPage() {
         destination_pickup_point_id: deliveryType === "pickup" && destId ? Number(destId) : null,
         destination_address: deliveryType === "door" ? form.destination_address : null,
         declared_value: form.declared_value ? Number(form.declared_value) : 0,
-        // Backend stores money in minor units (KES ×100).
-        delivery_fee: form.delivery_fee ? Math.round(Number(form.delivery_fee) * 100) : 0,
+        delivery_fee: feeMinor,
       };
       const res = await api<{ data: { tracking_code: string } }>("/api/parcels", {
         method: "POST",
@@ -69,6 +74,7 @@ export default function NewParcelPage() {
       });
       setTracking(res.data.tracking_code);
       setRecipientPhone(form.recipient_phone);
+      setAwaitingPayment(feeMinor >= 100);
       setStatus("done");
     } catch (err) {
       const msg =
@@ -95,10 +101,17 @@ export default function NewParcelPage() {
             <p className="font-display mt-1 text-3xl font-extrabold tracking-tight text-[#204945]">
               {tracking}
             </p>
-            <div className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#E8F7EF] px-4 py-2 text-sm font-medium text-[#1f9d5b]">
-              <MessageSquareText className="size-4" />
-              Tracking code SMS sent to both sender &amp; {recipientPhone}
-            </div>
+            {awaitingPayment ? (
+              <div className="mt-5 inline-flex items-center gap-2 rounded-full bg-amber-50 px-4 py-2 text-sm font-medium text-amber-700">
+                <MessageSquareText className="size-4" />
+                Sender &amp; recipient are texted the tracking code once the delivery fee is paid
+              </div>
+            ) : (
+              <div className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#E8F7EF] px-4 py-2 text-sm font-medium text-[#1f9d5b]">
+                <MessageSquareText className="size-4" />
+                Tracking code SMS sent to both sender &amp; {recipientPhone}
+              </div>
+            )}
             <div className="mt-7 flex justify-center gap-3">
               <Button
                 variant="outline"
@@ -106,6 +119,7 @@ export default function NewParcelPage() {
                   setForm({ sender_name: "", sender_phone: "", recipient_name: "", recipient_phone: "", destination_address: "", declared_value: "", delivery_fee: "" });
                   setOriginId("");
                   setDestId("");
+                  setAwaitingPayment(false);
                   setStatus("idle");
                 }}
               >
@@ -133,7 +147,7 @@ export default function NewParcelPage() {
         <ArrowLeft className="size-4" />
         Parcels
       </Link>
-      <PageHeader title="Book a delivery" subtitle="Create a parcel — the tracking code is texted to both the sender and the recipient." />
+      <PageHeader title="Book a delivery" subtitle="Create the parcel, then take the delivery fee — the tracking code is texted to both parties once it's paid." />
 
       {error && (
         <div className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
