@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\SendSmsJob;
 use App\Models\Branch;
 use App\Models\Parcel;
 use App\Models\Payment;
@@ -12,6 +13,7 @@ use App\Models\User;
 use App\Support\CurrentProvider;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 
 uses(\Illuminate\Foundation\Testing\RefreshDatabase::class);
 
@@ -67,6 +69,10 @@ function makeParcelPaymentWorld(): array
 
 beforeEach(function () {
     $this->seed(RoleSeeder::class);
+    // Booking notifications are queued (fire-and-forget). Fake the queue so
+    // SendSmsJob is recorded rather than run against the live SMS gateway
+    // (tests run QUEUE_CONNECTION=sync) — and so we can assert WHEN it fires.
+    Queue::fake();
 });
 
 // ---------------------------------------------------------------------------
@@ -104,6 +110,10 @@ test('the Daraja success callback settles the parcel and logs a payment event', 
         ->postJson("/api/parcels/{$parcel->tracking_code}/pay/stk")
         ->assertStatus(202);
 
+    // The prompt is out but nothing is paid yet — the customer must NOT be
+    // told about the parcel until the money actually lands.
+    Queue::assertNotPushed(SendSmsJob::class);
+
     // Daraja posts the outcome (public route, fresh unauthenticated context).
     $this->postJson('/api/payments/callback', stkCallback('ws_CO_PARCEL_OK', 0, [
         'MpesaReceiptNumber' => 'TGH7SK61SV',
@@ -116,6 +126,13 @@ test('the Daraja success callback settles the parcel and logs a payment event', 
     expect($parcel->payment_ref)->toBe('TGH7SK61SV');
     expect($parcel->paid_at)->not->toBeNull();
     expect($parcel->trackingEvents()->where('type', 'payment')->exists())->toBeTrue();
+
+    // Only NOW does the booking SMS go out — to both parties, with the code.
+    Queue::assertPushed(SendSmsJob::class, 2);
+    Queue::assertPushed(SendSmsJob::class, fn (SendSmsJob $j) =>
+        $j->to === $parcel->sender_phone && str_contains($j->body, $parcel->tracking_code));
+    Queue::assertPushed(SendSmsJob::class, fn (SendSmsJob $j) =>
+        $j->to === $parcel->recipient_phone && str_contains($j->body, $parcel->tracking_code));
 
     // It must also appear on the till ledger (Payments page) routed to the
     // branch till that received it, so admin + that branch manager can see it.
@@ -161,6 +178,9 @@ test('a failed/cancelled callback fails the payment and returns the parcel to un
         ->toBe(Payment::STATUS_FAILED);
     // Back to unpaid so staff can retry via STK, till or cash.
     expect($parcel->fresh()->payment_status)->toBe(Parcel::PAYMENT_UNPAID);
+
+    // No money landed, so no booking SMS should have gone out.
+    Queue::assertNotPushed(SendSmsJob::class);
 });
 
 test('STK is refused when the parcel has no delivery fee', function () {
@@ -207,6 +227,9 @@ test('staff record a till payment with the M-Pesa code; parcel is paid', functio
     expect($tp)->not->toBeNull();
     expect($tp->bill_ref)->toBe($parcel->tracking_code);
     expect($tp->amount)->toBe(15000);
+
+    // Recording the payment is what announces the parcel to both parties.
+    Queue::assertPushed(SendSmsJob::class, 2);
 });
 
 test('a cash payment does NOT create a till-ledger row', function () {
@@ -236,6 +259,9 @@ test('staff record a cash payment without a reference', function () {
         ->assertOk();
 
     expect($parcel->fresh()->payment_method)->toBe('cash');
+
+    // Cash settlement (rare walk-up / COD) also announces the parcel.
+    Queue::assertPushed(SendSmsJob::class, 2);
 });
 
 test('recording a payment twice is rejected', function () {

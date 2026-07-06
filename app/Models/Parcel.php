@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\ParcelState;
 use App\Models\Concerns\BelongsToProvider;
+use App\Support\Sms\Sms;
 use Database\Factories\ParcelFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -12,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -51,6 +53,13 @@ class Parcel extends Model
 
     /** How a delivery fee may be settled. */
     public const PAYMENT_METHODS = ['stk', 'till', 'cash'];
+
+    /**
+     * Smallest fee we treat as a real, collectable charge (KES 1 in minor
+     * units). Below this a parcel is "fee-free" — there is no payment to wait
+     * for, so its booking SMS goes out at creation instead of on settlement.
+     */
+    public const MIN_CHARGEABLE_FEE = 100;
 
     protected function casts(): array
     {
@@ -280,6 +289,16 @@ class Parcel extends Model
     }
 
     /**
+     * Does this parcel carry a real delivery fee worth collecting? Independent
+     * of paid state — used to decide WHEN the booking SMS fires: a chargeable
+     * parcel is announced on settlement, a fee-free one at creation.
+     */
+    public function hasChargeableFee(): bool
+    {
+        return (int) $this->delivery_fee >= self::MIN_CHARGEABLE_FEE;
+    }
+
+    /**
      * Settle the delivery fee. Idempotent — a second settlement (e.g. a
      * duplicate Daraja callback) is a no-op. Also drops a 'payment' event on
      * the tracking timeline so both parties can see it.
@@ -290,16 +309,36 @@ class Parcel extends Model
      */
     public function markFeePaid(string $method, ?string $ref = null, array $context = []): bool
     {
-        if ($this->isPaid()) {
+        $paidAt = now();
+
+        // Atomic claim: settle ONLY if not already paid, in a single guarded
+        // UPDATE. This is both the idempotency guard (a duplicate Daraja
+        // callback) and a race guard (a double-clicked "record payment" or two
+        // overlapping callbacks): exactly one caller sees affected-rows = 1, so
+        // the fee is settled — and the customer notified — at most once.
+        $claimed = static::withoutGlobalScopes()
+            ->whereKey($this->getKey())
+            ->where('payment_status', '!=', self::PAYMENT_PAID)
+            ->update([
+                'payment_status' => self::PAYMENT_PAID,
+                'payment_method' => $method,
+                'payment_ref'    => $ref,
+                'paid_at'        => $paidAt,
+                'updated_at'     => $paidAt,
+            ]);
+
+        if ($claimed === 0) {
             return false;
         }
 
+        // Reflect the now-persisted state on this instance (kept clean, since
+        // the row above is already written) so later reads see it as paid.
         $this->forceFill([
             'payment_status' => self::PAYMENT_PAID,
             'payment_method' => $method,
             'payment_ref'    => $ref,
-            'paid_at'        => now(),
-        ])->save();
+            'paid_at'        => $paidAt,
+        ])->syncOriginal();
 
         $this->appendTrackingEvent('payment', $context + [
             'note' => trim('Delivery fee paid via '.$method.($ref ? " ({$ref})" : '')),
@@ -349,6 +388,54 @@ class Parcel extends Model
         $name = trim((string) $this->recipient_name);
 
         return $name === '' ? '' : explode(' ', $name)[0];
+    }
+
+    // -------------------------------------------------------------------------
+    // Booking notifications
+    // -------------------------------------------------------------------------
+
+    /**
+     * SMS the tracking code to BOTH the sender and the recipient, branded with
+     * the courier's name, via the provider's own gateway credentials.
+     *
+     * Timing is deliberate: for a fee-bearing parcel this fires only once the
+     * delivery fee is settled (STK / till / cash) — never at booking — so
+     * customers are never told about a parcel before it is paid for. A fee-free
+     * parcel has nothing to wait for, so it is announced at creation instead.
+     *
+     * Best-effort: an SMS/queue hiccup must never fail the operation that
+     * triggered it, so failures are swallowed and logged. Queued (fire-and-forget).
+     */
+    public function sendBookingNotifications(): void
+    {
+        $code = $this->tracking_code;
+        // White-label: SMS to the courier's customers carries the courier's brand.
+        $brand     = $this->provider->brandName();
+        $sender    = $this->senderFirstName();
+        $recipient = $this->recipientFirstName();
+
+        try {
+            // To the sender (the person who booked the parcel).
+            Sms::queue(
+                $this->provider,
+                $this->sender_phone,
+                "Hi {$sender}, your parcel to {$this->recipient_name} has been booked with {$brand}. "
+                ."Tracking code: {$code}. Track it anytime; we'll confirm once it's delivered."
+            );
+            // To the recipient (the person it's coming to).
+            Sms::queue(
+                $this->provider,
+                $this->recipient_phone,
+                "Hi {$recipient}, {$this->sender_name} has sent you a parcel via {$brand}. "
+                ."Track it anytime with code {$code}. We'll let you know once it's delivered."
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Parcel booking SMS dispatch failed', [
+                'tracking_code' => $this->tracking_code,
+                'provider_id'   => $this->provider_id,
+                'error'         => $e->getMessage(),
+            ]);
+        }
     }
 
     // -------------------------------------------------------------------------

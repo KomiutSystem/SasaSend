@@ -9,8 +9,6 @@ use App\Http\Requests\Parcel\UpdateParcelRequest;
 use App\Http\Resources\ParcelResource;
 use App\Http\Resources\TrackingEventResource;
 use App\Models\Parcel;
-use App\Support\Sms\Sms;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -48,8 +46,13 @@ class ParcelController extends Controller
             'actor_id'   => $request->user()->id,
         ]);
 
-        // Core flow: SMS the tracking code to BOTH the sender and the recipient.
-        $this->sendCreationNotifications($parcel);
+        // Notify both parties only when there's nothing left to pay: a
+        // fee-bearing parcel is announced when its delivery fee is settled
+        // (STK / till / cash), a fee-free one right away — customers are never
+        // told about a parcel before it has been paid for.
+        if (! $parcel->hasChargeableFee()) {
+            $parcel->sendBookingNotifications();
+        }
 
         return (new ParcelResource($parcel))
             ->response()
@@ -199,47 +202,6 @@ class ParcelController extends Controller
     private function findByCode(string $code): Parcel
     {
         return Parcel::where('tracking_code', $code)->firstOrFail();
-    }
-
-    /**
-     * SMS the tracking code to both parties on parcel creation, using the
-     * provider's own gateway credentials. Queued (fire-and-forget) via Sms.
-     */
-    private function sendCreationNotifications(Parcel $parcel): void
-    {
-        $code      = $parcel->tracking_code;
-        // White-label: SMS to the courier's customers carries the courier's brand.
-        $brand     = $parcel->provider->brandName();
-        $sender    = $parcel->senderFirstName();
-        $recipient = $parcel->recipientFirstName();
-
-        $this->notifyBoth(
-            $parcel,
-            // To the sender (the person who booked the parcel).
-            "Hi {$sender}, your parcel to {$parcel->recipient_name} has been booked with {$brand}. "
-            ."Tracking code: {$code}. Track it anytime; we'll confirm once it's delivered.",
-            // To the recipient (the person it's coming to).
-            "Hi {$recipient}, {$parcel->sender_name} has sent you a parcel via {$brand}. "
-            ."Track it anytime with code {$code}. We'll let you know once it's delivered."
-        );
-    }
-
-    /**
-     * Best-effort: SMS both the sender and recipient. A queue/SMS-gateway hiccup
-     * must never fail the parcel operation that triggered it; failures are logged.
-     */
-    private function notifyBoth(Parcel $parcel, string $senderMessage, string $recipientMessage): void
-    {
-        try {
-            Sms::queue($parcel->provider, $parcel->sender_phone, $senderMessage);
-            Sms::queue($parcel->provider, $parcel->recipient_phone, $recipientMessage);
-        } catch (\Throwable $e) {
-            Log::warning('Parcel notification SMS dispatch failed', [
-                'tracking_code' => $parcel->tracking_code,
-                'provider_id'   => $parcel->provider_id,
-                'error'         => $e->getMessage(),
-            ]);
-        }
     }
 
     private function buildContext(TransitionRequest $request): array

@@ -52,7 +52,7 @@ class ParcelPaymentController extends Controller
             ]);
         }
 
-        if ((int) $parcel->delivery_fee < 100) { // less than KES 1
+        if (! $parcel->hasChargeableFee()) {
             throw ValidationException::withMessages([
                 'delivery_fee' => 'This parcel has no delivery fee set — edit the parcel to add one.',
             ]);
@@ -143,7 +143,7 @@ class ParcelPaymentController extends Controller
             'ref.required_if' => 'Enter the M-Pesa transaction code from the payment confirmation SMS.',
         ]);
 
-        $parcel->markFeePaid($validated['method'], $validated['ref'] ?? null, [
+        $settled = $parcel->markFeePaid($validated['method'], $validated['ref'] ?? null, [
             'actor_type' => 'user',
             'actor_id'   => $request->user()->id,
         ]);
@@ -165,6 +165,13 @@ class ParcelPaymentController extends Controller
                     'till',
                 );
             }
+        }
+
+        // Now that the fee is settled, announce the parcel to both parties.
+        // Gated on a fresh settlement AND a chargeable fee so a fee-free parcel
+        // (already announced at booking) is never notified twice.
+        if ($settled && $parcel->hasChargeableFee()) {
+            $parcel->sendBookingNotifications();
         }
 
         return response()->json([

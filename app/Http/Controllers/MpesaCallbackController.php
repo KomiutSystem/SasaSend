@@ -97,7 +97,7 @@ class MpesaCallbackController extends Controller
         // 'payment' event on the tracking timeline). No tenant scope here.
         if ($payment->parcel_id !== null) {
             $parcel = Parcel::withoutGlobalScopes()->find($payment->parcel_id);
-            $parcel?->markFeePaid('stk', $receipt);
+            $settled = $parcel?->markFeePaid('stk', $receipt);
 
             // Mirror onto the till ledger so it shows on the Payments page and
             // rolls up to the branch manager whose till received the money.
@@ -114,6 +114,14 @@ class MpesaCallbackController extends Controller
                     $payment->phone,
                     'stk',
                 );
+            }
+
+            // Announce the parcel to both parties now that the fee is settled.
+            // A SIBLING of the mirror above — it must fire even when there is no
+            // till to mirror to. Gated on a fresh settlement + chargeable fee so
+            // a fee-free parcel (announced at booking) is never notified twice.
+            if ($parcel !== null && $settled && $parcel->hasChargeableFee()) {
+                $parcel->sendBookingNotifications();
             }
 
             return;

@@ -11,8 +11,11 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Queue;
 
 /**
- * The core idea: when a parcel is created, its tracking code must be SMS'd to
- * BOTH the sender and the recipient.
+ * Booking notifications: the tracking code is SMS'd to BOTH the sender and the
+ * recipient — but only once there's nothing left to pay. A fee-bearing parcel
+ * is announced when its delivery fee is settled (see ParcelPaymentTest); a
+ * fee-free parcel has nothing to wait for, so it is announced at creation,
+ * which is what these tests cover.
  */
 
 if (! function_exists('bootstrapNotifyTenant')) {
@@ -44,7 +47,7 @@ if (! function_exists('bootstrapNotifyTenant')) {
     }
 }
 
-test('creating a parcel SMSs the tracking code to both sender and recipient', function () {
+test('creating a fee-free parcel SMSs the tracking code to both sender and recipient at booking', function () {
     Queue::fake();
     $this->seed(RoleSeeder::class);
 
@@ -57,6 +60,7 @@ test('creating a parcel SMSs the tracking code to both sender and recipient', fu
     $senderPhone    = '+254712000010';
     $recipientPhone = '+254712000011';
 
+    // No delivery_fee → nothing to collect → announced at creation.
     $res = $this->withToken($token)->postJson('/api/parcels', [
         'sender_name'                 => 'Alice Sender',
         'sender_phone'                => $senderPhone,
@@ -80,6 +84,33 @@ test('creating a parcel SMSs the tracking code to both sender and recipient', fu
 
     Queue::assertPushed(SendSmsJob::class, fn (SendSmsJob $job) =>
         $job->to === $recipientPhone && str_contains($job->body, $code));
+});
+
+test('a parcel WITH a delivery fee is NOT announced at creation — only once it is paid', function () {
+    Queue::fake();
+    $this->seed(RoleSeeder::class);
+
+    ['pickup' => $pickup] = bootstrapNotifyTenant();
+
+    $token = $this->postJson('/api/auth/login', [
+        'email' => 'agent@notify.test', 'password' => 'password',
+    ])->assertOk()->json('token');
+
+    // A chargeable delivery fee (KES 150 in minor units) means the customer
+    // must pay before anyone is texted — booking is silent.
+    $this->withToken($token)->postJson('/api/parcels', [
+        'sender_name'                 => 'Alice Sender',
+        'sender_phone'                => '+254712000010',
+        'recipient_name'              => 'Bob Recipient',
+        'recipient_phone'             => '+254712000011',
+        'origin_pickup_point_id'      => $pickup->id,
+        'delivery_type'               => 'pickup',
+        'destination_pickup_point_id' => $pickup->id,
+        'delivery_fee'                => 15000,
+    ])->assertCreated();
+
+    // No SMS at booking — it waits for payment (STK / till / cash).
+    Queue::assertNotPushed(SendSmsJob::class);
 });
 
 test('milestone transitions (ready / out for delivery) send no SMS — customers track with the code', function () {
