@@ -436,8 +436,11 @@ class Parcel extends Model
 
         // Keep the copy tight and within the GSM-7 alphabet (no em dash / fancy
         // punctuation) so it stays a single 160-char SMS segment rather than
-        // tipping into 70-char UCS-2 segments.
-        $recipientMessage = "Hi {$recipient}, {$this->sender_name} has sent you a parcel via {$brand}. "
+        // tipping into 70-char UCS-2 segments. The sender's FIRST name (not full
+        // name) is the ~10 chars that keeps this OTP-bearing message to one
+        // segment; the recipient can see the full sender detail on the tracking
+        // page (the tracking code is right here in the SMS).
+        $recipientMessage = "Hi {$recipient}, {$sender} has sent you a parcel via {$brand}. "
             ."Track it with code {$code}.";
         $recipientMessage .= $deliveryCode !== null
             ? " Your delivery code is {$deliveryCode}. Give it to the agent to collect."
