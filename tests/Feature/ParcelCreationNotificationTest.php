@@ -82,8 +82,68 @@ test('creating a fee-free parcel SMSs the tracking code to both sender and recip
     Queue::assertPushed(SendSmsJob::class, fn (SendSmsJob $job) =>
         $job->to === $senderPhone && str_contains($job->body, $code));
 
+    // The recipient's message ALSO carries the 6-digit delivery code, bundled
+    // from the OTP — so no separate "delivery code" SMS is ever needed.
     Queue::assertPushed(SendSmsJob::class, fn (SendSmsJob $job) =>
-        $job->to === $recipientPhone && str_contains($job->body, $code));
+        $job->to === $recipientPhone
+        && str_contains($job->body, $code)
+        && preg_match('/delivery code is \d{6}/', $job->body) === 1);
+
+    // And a single matching DeliveryOtp row now exists for the parcel.
+    $parcel = \App\Models\Parcel::withoutGlobalScopes()->where('tracking_code', $code)->first();
+    expect(\App\Models\DeliveryOtp::withoutGlobalScopes()->where('parcel_id', $parcel->id)->count())->toBe(1);
+});
+
+test('the delivery code bundled into the booking SMS confirms delivery — no separate OTP needed', function () {
+    Queue::fake();
+    $this->seed(RoleSeeder::class);
+    ['pickup' => $pickup] = bootstrapNotifyTenant();
+
+    $token = $this->postJson('/api/auth/login', [
+        'email' => 'agent@notify.test', 'password' => 'password',
+    ])->assertOk()->json('token');
+
+    $sender    = '+254712000010';
+    $recipient = '+254712000011';
+
+    $code = $this->withToken($token)->postJson('/api/parcels', [
+        'sender_name' => 'Alice', 'sender_phone' => $sender,
+        'recipient_name' => 'Bob', 'recipient_phone' => $recipient,
+        'origin_pickup_point_id' => $pickup->id, 'delivery_type' => 'pickup',
+        'destination_pickup_point_id' => $pickup->id,
+    ])->assertCreated()->json('data.tracking_code');
+
+    // Pull the delivery code straight out of the recipient's booking SMS —
+    // this is exactly what the recipient reads off their phone at the counter.
+    $otpCode = null;
+    Queue::assertPushed(SendSmsJob::class, function (SendSmsJob $job) use ($recipient, &$otpCode) {
+        if ($job->to === $recipient && preg_match('/delivery code is (\d{6})/', $job->body, $m)) {
+            $otpCode = $m[1];
+
+            return true;
+        }
+
+        return false;
+    });
+    expect($otpCode)->not->toBeNull();
+
+    // Security guard: the delivery code must NEVER ride on the SENDER's message.
+    // Recipient-only possession is the entire proof-of-delivery guarantee — a
+    // future edit that "helpfully" texts it to both parties must fail here.
+    Queue::assertPushed(SendSmsJob::class, fn (SendSmsJob $job) =>
+        $job->to === $sender && ! str_contains($job->body, $otpCode));
+
+    // Walk to ready_for_pickup, then confirm with that very code — WITHOUT ever
+    // calling POST /otp. The booking code is the delivery code.
+    $this->withToken($token)->postJson("/api/parcels/{$code}/receive")->assertOk();
+    $this->withToken($token)->postJson("/api/parcels/{$code}/handover")->assertOk();
+    $this->withToken($token)->postJson("/api/parcels/{$code}/arrive")->assertOk();
+    $this->withToken($token)->postJson("/api/parcels/{$code}/ready")->assertOk();
+
+    $this->withToken($token)->postJson("/api/parcels/{$code}/confirm", ['code' => $otpCode])->assertOk();
+
+    expect(\App\Models\Parcel::withoutGlobalScopes()->where('tracking_code', $code)->first()->state)
+        ->toBe(\App\Enums\ParcelState::Delivered);
 });
 
 test('a parcel WITH a delivery fee is NOT announced at creation — only once it is paid', function () {

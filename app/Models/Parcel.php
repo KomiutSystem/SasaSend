@@ -396,7 +396,10 @@ class Parcel extends Model
 
     /**
      * SMS the tracking code to BOTH the sender and the recipient, branded with
-     * the courier's name, via the provider's own gateway credentials.
+     * the courier's name, via the provider's own gateway credentials. The
+     * recipient's message ALSO carries the one-time delivery code they'll hand
+     * to the agent to confirm receipt — bundled here so the recipient gets one
+     * message, not two (see OtpService::generate).
      *
      * Timing is deliberate: for a fee-bearing parcel this fires only once the
      * delivery fee is settled (STK / till / cash) — never at booking — so
@@ -414,21 +417,42 @@ class Parcel extends Model
         $sender    = $this->senderFirstName();
         $recipient = $this->recipientFirstName();
 
+        // Mint the delivery code up front. It goes ONLY into the recipient's
+        // message — never the sender's: the whole proof-of-delivery guarantee is
+        // that only the recipient holds the code that confirms receipt. Kept in
+        // its own try so a code-generation hiccup can't lose the booking SMS,
+        // and vice versa; if it fails, the recipient can still be sent a code
+        // later via the resend endpoint.
+        $deliveryCode = null;
         try {
-            // To the sender (the person who booked the parcel).
+            $deliveryCode = app(\App\Services\Otp\OtpService::class)->generate($this);
+        } catch (\Throwable $e) {
+            Log::warning('Delivery code generation at booking failed', [
+                'tracking_code' => $this->tracking_code,
+                'provider_id'   => $this->provider_id,
+                'error'         => $e->getMessage(),
+            ]);
+        }
+
+        // Keep the copy tight and within the GSM-7 alphabet (no em dash / fancy
+        // punctuation) so it stays a single 160-char SMS segment rather than
+        // tipping into 70-char UCS-2 segments.
+        $recipientMessage = "Hi {$recipient}, {$this->sender_name} has sent you a parcel via {$brand}. "
+            ."Track it with code {$code}.";
+        $recipientMessage .= $deliveryCode !== null
+            ? " Your delivery code is {$deliveryCode}. Give it to the agent to collect."
+            : " We'll let you know once it's delivered.";
+
+        try {
+            // To the sender (the person who booked the parcel) — tracking only.
             Sms::queue(
                 $this->provider,
                 $this->sender_phone,
                 "Hi {$sender}, your parcel to {$this->recipient_name} has been booked with {$brand}. "
                 ."Tracking code: {$code}. Track it anytime; we'll confirm once it's delivered."
             );
-            // To the recipient (the person it's coming to).
-            Sms::queue(
-                $this->provider,
-                $this->recipient_phone,
-                "Hi {$recipient}, {$this->sender_name} has sent you a parcel via {$brand}. "
-                ."Track it anytime with code {$code}. We'll let you know once it's delivered."
-            );
+            // To the recipient (the person it's coming to) — tracking + delivery code.
+            Sms::queue($this->provider, $this->recipient_phone, $recipientMessage);
         } catch (\Throwable $e) {
             Log::warning('Parcel booking SMS dispatch failed', [
                 'tracking_code' => $this->tracking_code,

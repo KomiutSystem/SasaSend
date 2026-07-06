@@ -203,27 +203,13 @@ export default function ParcelDetailPage() {
                         <div className="flex items-start gap-2 text-xs text-muted-foreground">
                           <MessageSquareLock className="mt-0.5 size-4 shrink-0 text-[#3CBD96]" />
                           <span>
-                            SasaSend sends a one-time code by SMS to the recipient. The courier
-                            never sees it — ask the recipient for the code to confirm delivery.
+                            The recipient was texted a one-time delivery code with their booking
+                            confirmation. Ask them for it to confirm — the courier never sees it.
                           </span>
                         </div>
 
-                        <Button
-                          variant="outline"
-                          disabled={busy}
-                          onClick={() => act("otp")}
-                          className="w-full"
-                        >
-                          {busy && <Loader2 className="size-4 animate-spin" />}
-                          {codeSent ? "Resend delivery code" : "Send delivery code to recipient"}
-                        </Button>
-                        {codeSent && (
-                          <p className="text-xs font-medium text-[#1f9d5b]">
-                            Code sent to {p.recipient_phone}
-                          </p>
-                        )}
-
-                        <div className="space-y-2 border-t border-border pt-3">
+                        {/* Primary action: enter the code the recipient reads out. */}
+                        <div className="space-y-2">
                           <Input
                             value={codeInput}
                             onChange={(e) => setCodeInput(e.target.value)}
@@ -239,6 +225,24 @@ export default function ParcelDetailPage() {
                             {busy && <Loader2 className="size-4 animate-spin" />}
                             Confirm delivery
                           </Button>
+                        </div>
+
+                        {/* Secondary: only if the recipient lost the booking code. */}
+                        <div className="border-t border-border pt-3 text-center">
+                          {codeSent ? (
+                            <p className="text-xs font-medium text-[#1f9d5b]">
+                              New code sent to {p.recipient_phone}
+                            </p>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => act("otp")}
+                              className="text-xs font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground disabled:opacity-50"
+                            >
+                              Recipient lost the code? Resend it
+                            </button>
+                          )}
                         </div>
                       </div>
                     )}

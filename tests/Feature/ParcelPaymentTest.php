@@ -131,8 +131,13 @@ test('the Daraja success callback settles the parcel and logs a payment event', 
     Queue::assertPushed(SendSmsJob::class, 2);
     Queue::assertPushed(SendSmsJob::class, fn (SendSmsJob $j) =>
         $j->to === $parcel->sender_phone && str_contains($j->body, $parcel->tracking_code));
+    // The recipient's message carries the tracking code AND the bundled delivery
+    // code — and a matching DeliveryOtp row is minted at settlement, once.
     Queue::assertPushed(SendSmsJob::class, fn (SendSmsJob $j) =>
-        $j->to === $parcel->recipient_phone && str_contains($j->body, $parcel->tracking_code));
+        $j->to === $parcel->recipient_phone
+        && str_contains($j->body, $parcel->tracking_code)
+        && preg_match('/delivery code is \d{6}/', $j->body) === 1);
+    expect(\App\Models\DeliveryOtp::withoutGlobalScopes()->where('parcel_id', $parcel->id)->count())->toBe(1);
 
     // It must also appear on the till ledger (Payments page) routed to the
     // branch till that received it, so admin + that branch manager can see it.
