@@ -207,10 +207,10 @@ test('intermediate milestones send no SMS; ready-for-pickup texts the recipient 
     $this->withToken($token)->postJson("/api/parcels/{$code}/ready")->assertOk();
     Queue::assertPushed(SendSmsJob::class, 3);
     Queue::assertPushed(SendSmsJob::class, fn (SendSmsJob $j) =>
-        $j->to === $recipient && str_contains(strtolower($j->body), 'ready for collection'));
+        $j->to === $recipient && str_contains(strtolower($j->body), 'is ready'));
     // The sender is NOT told about this milestone.
     Queue::assertNotPushed(SendSmsJob::class, fn (SendSmsJob $j) =>
-        $j->to === $sender && str_contains(strtolower($j->body), 'ready for collection'));
+        $j->to === $sender && str_contains(strtolower($j->body), 'is ready'));
 });
 
 test('a paid parcel goes created -> ready-for-pickup directly and mints no new delivery code', function () {
@@ -243,7 +243,7 @@ test('a paid parcel goes created -> ready-for-pickup directly and mints no new d
     // One new SMS, to the recipient only...
     Queue::assertPushed(SendSmsJob::class, 3);
     Queue::assertPushed(SendSmsJob::class, fn (SendSmsJob $j) =>
-        $j->to === $recipient && str_contains(strtolower($j->body), 'ready for collection'));
+        $j->to === $recipient && str_contains(strtolower($j->body), 'is ready'));
 
     // ...and CRUCIALLY no new delivery code was minted — the recipient uses the
     // one code they already hold from the booking SMS (verify() picks the latest

@@ -499,11 +499,13 @@ class Parcel extends Model
         try {
             // Recipient only — the sender is not told about this milestone.
             // Tight, GSM-7, single-segment; no code digits (recipient has them).
+            // Neutral wording that fits BOTH pickup-point and door delivery
+            // ("arrived ... ready ... receive it"), since one status covers both.
             Sms::queue(
                 $this->provider,
                 $this->recipient_phone,
-                "Hi {$recipient}, your parcel {$this->tracking_code} from {$sender} is ready for collection at {$brand}. "
-                ."Show the delivery code you were sent to collect it."
+                "Hi {$recipient}, your parcel {$this->tracking_code} from {$sender} has arrived with {$brand} and is ready. "
+                ."Show the delivery code you were sent to receive it."
             );
         } catch (\Throwable $e) {
             Log::warning('Parcel ready-for-pickup SMS dispatch failed', [
