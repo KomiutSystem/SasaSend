@@ -156,7 +156,15 @@ class ParcelController extends Controller
             $this->buildContext($request)
         );
 
-        // No SMS for in-between milestones — customers track with the code instead.
+        // Tell the recipient (only) it has arrived and is ready to collect — but
+        // only on a FRESH transition AND only once the fee is settled, so we
+        // never announce a parcel (or reference its delivery code) before it is
+        // paid for. The dashboard also hides this action until payment lands;
+        // this is the belt-and-suspenders backstop for any direct API call.
+        if ($transitioned && $parcel->isFeeSettled()) {
+            $parcel->sendReadyForPickupNotification();
+        }
+
         return $this->transitionResponse($parcel, $transitioned);
     }
 

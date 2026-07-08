@@ -68,6 +68,17 @@ it('transitions through the happy path', function () {
     expect($parcel->fresh()->state)->toBe(ParcelState::ReadyForPickup);
 });
 
+it('allows created -> ready_for_pickup directly (collapsed operational flow)', function () {
+    $this->seed(RoleSeeder::class);
+    $provider = Provider::factory()->create();
+    $parcel = Parcel::factory()->create(['provider_id' => $provider->id]);
+
+    // The collapsed flow skips the intermediate milestones entirely.
+    $result = $parcel->transitionTo(ParcelState::ReadyForPickup);
+    expect($result)->toBeTrue();
+    expect($parcel->fresh()->state)->toBe(ParcelState::ReadyForPickup);
+});
+
 it('transitions to out_for_delivery path', function () {
     $this->seed(RoleSeeder::class);
     $provider = Provider::factory()->create();

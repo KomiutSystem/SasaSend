@@ -173,7 +173,7 @@ test('a parcel WITH a delivery fee is NOT announced at creation — only once it
     Queue::assertNotPushed(SendSmsJob::class);
 });
 
-test('milestone transitions (ready / out for delivery) send no SMS — customers track with the code', function () {
+test('intermediate milestones send no SMS; ready-for-pickup texts the recipient only', function () {
     Queue::fake();
     $this->seed(RoleSeeder::class);
     ['pickup' => $pickup] = bootstrapNotifyTenant();
@@ -182,23 +182,100 @@ test('milestone transitions (ready / out for delivery) send no SMS — customers
         'email' => 'agent@notify.test', 'password' => 'password',
     ])->assertOk()->json('token');
 
+    $sender    = '+254712000010';
+    $recipient = '+254712000011';
+
+    $code = $this->withToken($token)->postJson('/api/parcels', [
+        'sender_name' => 'Alice', 'sender_phone' => $sender,
+        'recipient_name' => 'Bob', 'recipient_phone' => $recipient,
+        'origin_pickup_point_id' => $pickup->id, 'delivery_type' => 'pickup',
+        'destination_pickup_point_id' => $pickup->id,
+    ])->assertCreated()->json('data.tracking_code');
+
+    // Creation (fee-free) sends exactly two messages (sender + recipient).
+    Queue::assertPushed(SendSmsJob::class, 2);
+
+    // The intermediate milestones are hidden from staff now but remain valid
+    // transitions for legacy parcels — and they still add NO SMS.
+    $this->withToken($token)->postJson("/api/parcels/{$code}/receive")->assertOk();
+    $this->withToken($token)->postJson("/api/parcels/{$code}/handover")->assertOk();
+    $this->withToken($token)->postJson("/api/parcels/{$code}/arrive")->assertOk();
+    Queue::assertPushed(SendSmsJob::class, 2);
+
+    // Ready-for-pickup is the one mid-journey milestone that notifies — the
+    // RECIPIENT only, that the parcel has arrived and is ready to collect.
+    $this->withToken($token)->postJson("/api/parcels/{$code}/ready")->assertOk();
+    Queue::assertPushed(SendSmsJob::class, 3);
+    Queue::assertPushed(SendSmsJob::class, fn (SendSmsJob $j) =>
+        $j->to === $recipient && str_contains(strtolower($j->body), 'ready for collection'));
+    // The sender is NOT told about this milestone.
+    Queue::assertNotPushed(SendSmsJob::class, fn (SendSmsJob $j) =>
+        $j->to === $sender && str_contains(strtolower($j->body), 'ready for collection'));
+});
+
+test('a paid parcel goes created -> ready-for-pickup directly and mints no new delivery code', function () {
+    Queue::fake();
+    $this->seed(RoleSeeder::class);
+    ['pickup' => $pickup] = bootstrapNotifyTenant();
+
+    $token = $this->postJson('/api/auth/login', [
+        'email' => 'agent@notify.test', 'password' => 'password',
+    ])->assertOk()->json('token');
+
+    $sender    = '+254712000010';
+    $recipient = '+254712000011';
+
+    // Fee-free → settled at booking: 2 booking SMS + exactly one delivery code.
+    $code = $this->withToken($token)->postJson('/api/parcels', [
+        'sender_name' => 'Alice', 'sender_phone' => $sender,
+        'recipient_name' => 'Bob', 'recipient_phone' => $recipient,
+        'origin_pickup_point_id' => $pickup->id, 'delivery_type' => 'pickup',
+        'destination_pickup_point_id' => $pickup->id,
+    ])->assertCreated()->json('data.tracking_code');
+
+    $parcel = \App\Models\Parcel::withoutGlobalScopes()->where('tracking_code', $code)->first();
+    expect(\App\Models\DeliveryOtp::withoutGlobalScopes()->where('parcel_id', $parcel->id)->count())->toBe(1);
+
+    // Collapsed flow: created -> ready_for_pickup with no receive/handover/arrive.
+    $this->withToken($token)->postJson("/api/parcels/{$code}/ready")
+        ->assertOk()->assertJsonPath('data.state', 'ready_for_pickup');
+
+    // One new SMS, to the recipient only...
+    Queue::assertPushed(SendSmsJob::class, 3);
+    Queue::assertPushed(SendSmsJob::class, fn (SendSmsJob $j) =>
+        $j->to === $recipient && str_contains(strtolower($j->body), 'ready for collection'));
+
+    // ...and CRUCIALLY no new delivery code was minted — the recipient uses the
+    // one code they already hold from the booking SMS (verify() picks the latest
+    // unconfirmed OTP, so a second code here would silently break confirmation).
+    expect(\App\Models\DeliveryOtp::withoutGlobalScopes()->where('parcel_id', $parcel->id)->count())->toBe(1);
+});
+
+test('a fee parcel marked ready before payment sends NO SMS', function () {
+    Queue::fake();
+    $this->seed(RoleSeeder::class);
+    ['pickup' => $pickup] = bootstrapNotifyTenant();
+
+    $token = $this->postJson('/api/auth/login', [
+        'email' => 'agent@notify.test', 'password' => 'password',
+    ])->assertOk()->json('token');
+
+    // Chargeable fee, left UNPAID → booking is silent (no code exists yet).
     $code = $this->withToken($token)->postJson('/api/parcels', [
         'sender_name' => 'Alice', 'sender_phone' => '+254712000010',
         'recipient_name' => 'Bob', 'recipient_phone' => '+254712000011',
         'origin_pickup_point_id' => $pickup->id, 'delivery_type' => 'pickup',
         'destination_pickup_point_id' => $pickup->id,
+        'delivery_fee' => 15000,
     ])->assertCreated()->json('data.tracking_code');
 
-    // Creation sends exactly two messages (sender + recipient).
-    Queue::assertPushed(SendSmsJob::class, 2);
+    Queue::assertNotPushed(SendSmsJob::class);
 
-    // Walking the milestones adds NO further SMS — customers track with the code.
-    $this->withToken($token)->postJson("/api/parcels/{$code}/receive")->assertOk();
-    $this->withToken($token)->postJson("/api/parcels/{$code}/handover")->assertOk();
-    $this->withToken($token)->postJson("/api/parcels/{$code}/arrive")->assertOk();
+    // Marking it ready while unpaid must stay silent — the fee isn't settled, so
+    // there's no booking SMS and no delivery code to reference. Belt-and-braces
+    // behind the dashboard, which hides the action until payment lands.
     $this->withToken($token)->postJson("/api/parcels/{$code}/ready")->assertOk();
-
-    Queue::assertPushed(SendSmsJob::class, 2);
+    Queue::assertNotPushed(SendSmsJob::class);
 });
 
 test('all customer SMS carry the courier brand name, never the platform name', function () {

@@ -299,6 +299,17 @@ class Parcel extends Model
     }
 
     /**
+     * Is there nothing left to pay? True for a fee-free parcel or one whose fee
+     * is already settled. Gates the customer-facing milestone SMS (booking,
+     * ready-for-pickup) so a parcel is never announced — nor a delivery code
+     * referenced — before it is paid for.
+     */
+    public function isFeeSettled(): bool
+    {
+        return ! $this->hasChargeableFee() || $this->isPaid();
+    }
+
+    /**
      * Settle the delivery fee. Idempotent — a second settlement (e.g. a
      * duplicate Daraja callback) is a no-op. Also drops a 'payment' event on
      * the tracking timeline so both parties can see it.
@@ -458,6 +469,44 @@ class Parcel extends Model
             Sms::queue($this->provider, $this->recipient_phone, $recipientMessage);
         } catch (\Throwable $e) {
             Log::warning('Parcel booking SMS dispatch failed', [
+                'tracking_code' => $this->tracking_code,
+                'provider_id'   => $this->provider_id,
+                'error'         => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * SMS the RECIPIENT ONLY that the parcel has reached the destination and is
+     * ready to collect — the single mid-journey milestone notification.
+     *
+     * It REFERENCES the delivery code the recipient already received in the
+     * booking SMS; it does NOT mint or re-print a code. Minting a fresh code
+     * here would supersede the one the recipient is holding (verify() uses the
+     * latest unconfirmed OTP), silently breaking confirmation; and only the
+     * bcrypt hash is stored, so the original digits cannot be re-sent anyway.
+     *
+     * Best-effort: an SMS/queue hiccup must never fail the transition that
+     * triggered it. Callers fire this only on a fresh transition to
+     * ready_for_pickup AND only once the fee is settled (see ParcelController).
+     */
+    public function sendReadyForPickupNotification(): void
+    {
+        $brand     = $this->provider->brandName();
+        $recipient = $this->recipientFirstName();
+        $sender    = $this->senderFirstName();
+
+        try {
+            // Recipient only — the sender is not told about this milestone.
+            // Tight, GSM-7, single-segment; no code digits (recipient has them).
+            Sms::queue(
+                $this->provider,
+                $this->recipient_phone,
+                "Hi {$recipient}, your parcel {$this->tracking_code} from {$sender} is ready for collection at {$brand}. "
+                ."Show the delivery code you were sent to collect it."
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Parcel ready-for-pickup SMS dispatch failed', [
                 'tracking_code' => $this->tracking_code,
                 'provider_id'   => $this->provider_id,
                 'error'         => $e->getMessage(),

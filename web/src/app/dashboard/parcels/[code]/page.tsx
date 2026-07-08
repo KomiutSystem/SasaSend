@@ -30,20 +30,20 @@ type Parcel = {
 };
 type Event = { id: number; type: string; occurred_at?: string };
 
-/** Which state-advancing actions are available from the current state. */
+/**
+ * Which state-advancing action is available from the current state. The flow is
+ * collapsed to a single mid-journey step — "Ready for pickup" — reachable from
+ * any pre-delivery state (so legacy parcels in an old intermediate state are
+ * never left without a way forward). ready_for_pickup / out_for_delivery show
+ * the delivery-confirmation UI instead; delivered is terminal.
+ */
 function nextActions(state?: string): { label: string; path: string }[] {
   switch (state) {
     case "created":
-      return [{ label: "Mark received at origin", path: "receive" }];
     case "received_at_origin":
-      return [{ label: "Hand over for transit", path: "handover" }];
     case "in_transit":
-      return [{ label: "Mark arrived at destination", path: "arrive" }];
     case "arrived_at_destination":
-      return [
-        { label: "Ready for pickup", path: "ready" },
-        { label: "Out for delivery", path: "dispatch" },
-      ];
+      return [{ label: "Ready for pickup", path: "ready" }];
     default:
       return [];
   }
@@ -86,7 +86,13 @@ export default function ParcelDetailPage() {
 
   const state = p?.state;
   const inDelivery = state === "ready_for_pickup" || state === "out_for_delivery";
-  const actions = nextActions(state);
+  // Marking a parcel "ready for pickup" texts the recipient (and references
+  // their delivery code), so it must wait until the fee is settled — a fee-free
+  // parcel has nothing to pay, a fee-bearing one must be marked paid first.
+  const feeSettled = (p?.delivery_fee ?? 0) < 100 || p?.payment_status === "paid";
+  const rawActions = nextActions(state);
+  const actions = feeSettled ? rawActions : [];
+  const needsPayment = !feeSettled && rawActions.length > 0;
 
   return (
     <div className="space-y-5">
@@ -247,7 +253,14 @@ export default function ParcelDetailPage() {
                       </div>
                     )}
 
-                    {actions.length === 0 && !inDelivery && (
+                    {needsPayment && (
+                      <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
+                        <Banknote className="mt-0.5 size-4 shrink-0" />
+                        <span>Take the delivery fee first — mark it paid in the payment box below, then you can set it ready for pickup.</span>
+                      </div>
+                    )}
+
+                    {actions.length === 0 && !inDelivery && !needsPayment && (
                       <p className="text-sm text-muted-foreground">No actions available for this state.</p>
                     )}
                   </>
